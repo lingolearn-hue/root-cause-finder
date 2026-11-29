@@ -154,15 +154,10 @@ RCA.analysis = (function () {
   const { el } = U;
   let cfg = null; let lastResult = null; let mainRef = null, pRef = null;
 
+  // v03: UI offers only Correlation and Time series (other engines kept for saved results / re-run).
   const TYPES = [
-    { id: 'pair', label: 'Correlation of two variables' },
-    { id: 'matrix', label: 'Correlation matrix' },
-    { id: 'timeseries', label: 'Time series, moving average, trend' },
-    { id: 'lag', label: 'Time-lagged correlation' },
-    { id: 'event', label: 'Event analysis (frequency, variable vs event)' },
-    { id: 'beforeafter', label: 'Before / after comparison' },
-    { id: 'groups', label: 'Group / operating condition comparison' },
-    { id: 'missing', label: 'Missing-data report' }
+    { id: 'pair', label: 'Correlation (two variables)' },
+    { id: 'timeseries', label: 'Time series (trend, moving average)' }
   ];
 
   function defaultCfg() {
@@ -489,6 +484,7 @@ RCA.analysis = (function () {
       if (r) { lastResult = Object.assign({}, r, { saved: true }); if (r.settings && r.settings.type) { cfg = Object.assign(defaultCfg(), r.settings, { _pid: p.id }); } }
       history.replaceState(null, '', '#/analysis');
     }
+    if (!TYPES.some(t => t.id === cfg.type)) cfg.type = 'pair';
     const feats = features(p);
     main.appendChild(el('div', { class: 'page-head' }, el('h1', {}, 'Analysis'), el('span', { class: 'muted small' }, p.observations.length + ' observations · ' + feats.length + ' analyzable variables')));
     if (!feats.length) { main.appendChild(el('p', { class: 'muted' }, 'No analyzable variables yet. Define numeric, yes/no or selection variables in the Data Collector and record observations or checklist runs.')); }
@@ -521,8 +517,8 @@ RCA.analysis = (function () {
     switch (cfg.type) {
       case 'pair':
         spec.append(U.field('Variable X', bind(U.select(featOpts(feats), cfg.x), 'x')), U.field('Variable Y', bind(U.select(featOpts(feats), cfg.y), 'y')),
-          U.field('Method', method([{ value: 'both', label: 'Pearson and Spearman' }, { value: 'pearson', label: 'Pearson' }, { value: 'spearman', label: 'Spearman (rank)' }])),
-          el('div', { class: 'muted small' }, 'Categorical variables automatically use ANOVA or chi-square.'));
+          el('div', { class: 'muted small' }, 'Shows Pearson and Spearman. Category variables automatically use a group comparison instead.'));
+        cfg.method = 'both';
         break;
       case 'matrix':
         spec.append(U.field('Method', method([{ value: 'pearson', label: 'Pearson' }, { value: 'spearman', label: 'Spearman' }])), el('h4', {}, 'Variables'), featChecks(['numeric', 'binary'])); break;

@@ -1,4 +1,4 @@
-# RCA Workbench (v02)
+# RCA Workbench (v03)
 
 Local-first root cause analysis app built with plain HTML, CSS and JavaScript. It needs no backend and no build step.
 
@@ -6,7 +6,7 @@ Local-first root cause analysis app built with plain HTML, CSS and JavaScript. I
 
 - **GitHub Pages:** deploy the folder contents as they are (`index.html` sits at the root).
 - **Local:** open `index.html` in a browser, or serve the folder (`python3 -m http.server`) and open `http://localhost:8000`.
-- First start: use **Load example project** for a demo with synthetic pump-failure data.
+- First start: use **Load example project…** and pick one of three demos with synthetic data: pump bearing failures, skin rash food & supplement diary, afternoon headaches (compact checklist counters).
 
 ## Modules
 
@@ -15,10 +15,10 @@ Local-first root cause analysis app built with plain HTML, CSS and JavaScript. I
 | Dashboard | Counts, confirmed causes and open hypotheses, open questions, recent checklist runs, analysis results and activity |
 | RCA Tree | SVG organic tree (causes as roots, problem as trunk, effects as branches, symptoms as leaves) on a directed causal graph. Add, edit, delete, connect, drag, zoom and pan. Auto layout keeps manual positions until you re-run it. Collapse branches, search, filter, highlight connected nodes, cycle detection and flagging, evidence links, SVG export |
 | Data Collector | Variables (8 data types), activity observations, journal templates (daily, weekdays or weekly) with missing-entry calendar, filters, timeline charts, CSV export |
-| Checklists | Template builder (8 question types, mandatory flag, variables, thresholds, conditional display), runs, abnormal flags, de-duplicated observation generation, CSV export |
-| Analysis | Pearson, Spearman, correlation matrix, scatter, time series with moving average and trend, time-lagged correlation, event analysis (frequency, variable vs event, pre-event window), before/after (Welch t), group comparison (ANOVA, eta²), chi-square and Cramér's V for categorical data, missing-data report. Saves results and links them to nodes |
-| AI Assistant | Prompt export for Expand, Challenge and Analyze with a selectable data scope. The prompt contains the real project data and the full response schema. Import validates syntax, schema version, project ID, schema, types, references, duplicate IDs and cycles, then shows a preview where you accept or reject each change. History of every exchange |
-| Project Settings | Create, duplicate, archive, export, import and delete projects. Full backup and restore, integrity check, persistent-storage request |
+| Checklists | Compact mode (one line per item: No / N/A / Yes, repeated Yes taps count up into a "(count)" variable) or verbose mode. Template builder (8 question types, mandatory flag, variables, thresholds, conditional display), runs, abnormal flags, de-duplicated observation generation, CSV export |
+| Analysis | Correlation (Pearson and Spearman with scatter plot; category variables use a group comparison) and time series (trend and moving average). Saves results and links them to nodes |
+| AI Assistant | Compact prompt (short keys, observation table, minified JSON) export for Expand, Challenge and Analyze with a selectable data scope. The prompt contains the real project data and the full response schema. Import validates syntax, schema version, project ID, schema, types, references, duplicate IDs and cycles, then shows a preview where you accept or reject each change. History of every exchange |
+| Project Settings | Create, duplicate, archive, export, import and delete projects. Full backup and restore, integrity check, persistent-storage request, **Clear collected data** (removes observations, checklist runs and optionally analysis results / AI history, keeps tree, variables and templates) |
 
 ## Tree rule
 

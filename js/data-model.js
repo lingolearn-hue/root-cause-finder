@@ -131,7 +131,7 @@ RCA.model = (function () {
   function newQuestion(fields) {
     return Object.assign({
       id: U.uid('q'), title: 'New question', description: '', type: 'yes_no', mandatory: false,
-      allowedValues: [], variableId: null, thresholds: { min: null, max: null, abnormalValue: null },
+      allowedValues: [], variableId: null, countVariableId: null, thresholds: { min: null, max: null, abnormalValue: null },
       condition: null // {questionId, operator:'equals'|'not_equals', value}
     }, fields || {});
   }
@@ -399,7 +399,20 @@ RCA.model = (function () {
     p.evidenceRefs = p.evidenceRefs.filter(e => ids.has(e.targetId) && (e.evidenceType === 'note' || ids.has(e.evidenceId) || (e.evidenceType === 'checklistAnswer' && answerIds.has(e.evidenceId))));
   }
 
+  /** Remove collected data (observations, checklist runs, analysis results) but keep tree, variables and templates. */
+  function clearData(p, opts) {
+    const o = Object.assign({ analysis: true, aiHistory: false }, opts || {});
+    const n = { observations: p.observations.length, runs: p.checklistExecutions.length, analysis: o.analysis ? p.analysisResults.length : 0 };
+    const kinds = new Set(['observation', 'checklistExecution', 'checklistAnswer']); if (o.analysis) kinds.add('analysisResult');
+    p.evidenceRefs = p.evidenceRefs.filter(e => !kinds.has(e.evidenceType));
+    p.observations = []; p.checklistExecutions = [];
+    if (o.analysis) p.analysisResults = [];
+    if (o.aiHistory && Array.isArray(p.aiHistory)) p.aiHistory = [];
+    return n;
+  }
+
   return {
+    clearData,
     SCHEMA_VERSION, NODE_TYPES, NODE_TYPE_IDS, STATUSES, STATUS_IDS, PROJECT_STATUSES, DATA_TYPES, DATA_TYPE_IDS,
     QUESTION_TYPES, SOURCE_TYPES, EVIDENCE_TYPES, nodeType, typeLabel, statusLabel, dataTypeLabel,
     newProject, newNode, newRelationship, newVariable, newObservation, newJournalTemplate, newChecklistTemplate,

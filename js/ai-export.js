@@ -32,7 +32,7 @@ RCA.ai = RCA.ai || {};
         properties: {
           addNodes: {
             type: 'array', items: {
-              type: 'object', required: ['id', 'title', 'type', 'status', 'confidence'],
+              type: 'object', required: ['id', 'title', 'type'],
               properties: {
                 id: str, title: str, description: str, type: { type: 'string', enum: M.NODE_TYPE_IDS }, status: { type: 'string', enum: ['hypothesis'] },
                 confidence: conf, evidenceRefs: strArr, relatedObservationIds: strArr, relatedChecklistAnswerIds: strArr, rationale: str
@@ -88,106 +88,111 @@ RCA.ai = RCA.ai || {};
   const OPS = {
     expand: {
       label: 'Expand', short: 'Suggest additional causes, effects, symptoms and relationships.',
-      text: 'OPERATION: EXPAND\nExtend the causal graph. Suggest additional root causes, contributing factors, intermediate effects, observable symptoms and causal relationships. Connect new nodes to existing nodes where plausible (keep asking "why?" until you reach fundamental root causes). Prefer specific, testable hypotheses. For each new node say in "rationale" why it is plausible and what evidence would confirm or refute it. Put data that should be collected to test the hypotheses into suggestedObservations and suggestedVariables.'
+      text: 'TASK: EXPAND the causal graph. Add plausible, testable root causes, contributing factors, effects, symptoms and links to existing nodes (keep asking "why?"). Give a short rationale per node. Suggest data to collect.'
     },
     challenge: {
       label: 'Challenge', short: 'Find weak assumptions, missing evidence, contradictions and bias.',
-      text: 'OPERATION: CHALLENGE\nCritically review the current analysis like a sceptical reviewer. Identify unsupported assumptions, missing evidence, contradictions between nodes and data, alternative explanations, missing causal connections and signs of confirmation bias. Report findings mainly in "issues" (use the issue types from the schema and reference nodeIds). You may propose updateNodes that lower confidence or set status "rejected" (with a "reason"), addNodes for alternative explanations, and suggestedObservations for evidence that would discriminate between explanations.'
+      text: 'TASK: CHALLENGE the analysis as a sceptical reviewer: unsupported assumptions, missing evidence, contradictions, alternative explanations, missing links, confirmation bias. Report mainly as issues; you may lower confidence or reject nodes (updateNodes with reason) and add alternative explanations.'
     },
     analyze: {
       label: 'Analyze', short: 'Interpret observations, checklist results and statistics.',
-      text: 'OPERATION: ANALYZE\nAnalyze the existing observations, checklist results and statistical analysis results. Suggest potential causal relationships supported by the data, relevant variables that are missing (suggestedVariables), additional data collection (suggestedObservations), interesting trends and potential leading indicators (as issues of type "trend" or "leading_indicator"), and further investigation activities (followUpQuestions). Reference supporting observation IDs and checklist answer IDs in evidenceRefs / relatedObservationIds / relatedChecklistAnswerIds. Always remember that correlation does not prove causation.'
+      text: 'TASK: ANALYZE the observations, checklist runs and statistics. Suggest causal links supported by data (cite observation/answer IDs), missing variables, data to collect, trends and leading indicators (as issues), and next investigation steps.'
     }
   };
 
-  // ---------- serialization ----------
+  // ---------- serialization (compact) ----------
+  /** Remove null/undefined/''/empty arrays/empty objects recursively. */
+  function prune(v) {
+    if (Array.isArray(v)) return v.map(prune);
+    if (v && typeof v === 'object') {
+      const o = {};
+      for (const [k, x] of Object.entries(v)) {
+        const y = prune(x);
+        if (y === null || y === undefined || y === '' || (Array.isArray(y) && !y.length) || (y && typeof y === 'object' && !Array.isArray(y) && !Object.keys(y).length)) continue;
+        o[k] = y;
+      }
+      return o;
+    }
+    if (typeof v === 'number' && !Number.isInteger(v)) return Number(v.toFixed(3));
+    return v;
+  }
+
+  const shortTime = (iso) => U.fmtDateTime(iso);
+  const cut = (s, n) => (s ? U.truncate(String(s).replace(/\s+/g, ' '), n) : undefined);
+  const bool01 = (v) => (v === true ? 1 : v === false ? 0 : v);
+
+  /**
+   * Compact project snapshot for prompts. Keys are short; a legend is given in the prompt.
+   * Observations are a table (cols + rows); checklist-generated observations are omitted
+   * because the checklist runs carry the same answers.
+   */
   function serialize(p, scope) {
     scope = scope || {};
     const nodeEv = (id, type) => p.evidenceRefs.filter(e => e.targetType === 'node' && e.targetId === id && e.evidenceType === type).map(e => e.evidenceId);
-    const data = {
-      schemaVersion: AI_SCHEMA_VERSION, projectId: p.id, exportedAt: U.nowIso(),
-      project: { name: p.name, description: p.description, category: p.category, status: p.status, metadata: p.metadata, createdAt: p.createdAt, updatedAt: p.updatedAt },
-      nodeTypes: M.NODE_TYPES.map(t => ({ id: t.id, label: t.label, zone: t.zone === 'under' ? 'cause (below ground)' : t.zone === 'trunk' ? 'central problem (trunk)' : 'consequence (above ground)' }))
-    };
+    const data = { project: { name: p.name, desc: cut(p.description, 300), cat: p.category } };
     if (scope.graph !== false) {
-      data.nodes = p.nodes.map(n => ({
-        id: n.id, title: n.title, description: n.description, type: n.type, status: n.status, confidence: n.confidence, notes: n.notes, origin: n.origin,
-        evidenceRefs: p.evidenceRefs.filter(e => e.targetType === 'node' && e.targetId === n.id).map(e => e.id),
-        relatedObservationIds: nodeEv(n.id, 'observation'), relatedChecklistAnswerIds: nodeEv(n.id, 'checklistAnswer'),
-        relatedChecklistExecutionIds: nodeEv(n.id, 'checklistExecution'), relatedAnalysisResultIds: nodeEv(n.id, 'analysisResult'),
-        createdAt: n.createdAt, updatedAt: n.updatedAt
-      }));
-      data.relationships = p.relationships.map(r => ({ id: r.id, sourceNodeId: r.sourceNodeId, targetNodeId: r.targetNodeId, description: r.description, confidence: r.confidence, cycleFlag: r.cycleFlag || undefined, evidenceRefs: p.evidenceRefs.filter(e => e.targetType === 'relationship' && e.targetId === r.id).map(e => e.id) }));
-      data.evidenceReferences = p.evidenceRefs.map(e => ({ id: e.id, targetType: e.targetType, targetId: e.targetId, evidenceType: e.evidenceType, evidenceId: e.evidenceId || undefined, note: e.note || undefined }));
+      data.nodes = p.nodes.map(n => ({ id: n.id, ty: n.type, st: n.status, cf: n.confidence, ti: n.title, de: cut(n.description, 200), no: cut(n.notes, 200), ob: nodeEv(n.id, 'observation'), an: nodeEv(n.id, 'checklistAnswer'), ru: nodeEv(n.id, 'checklistExecution'), ar: nodeEv(n.id, 'analysisResult') }));
+      data.links = p.relationships.map(r => ({ id: r.id, s: r.sourceNodeId, t: r.targetNodeId, cf: r.confidence, de: cut(r.description, 120), cyc: r.cycleFlag ? 1 : undefined }));
     }
-    if (scope.variables !== false) data.variables = p.variables.map(v => ({ id: v.id, name: v.name, description: v.description, dataType: v.dataType, unit: v.unit, category: v.category, min: v.min, max: v.max, allowedValues: v.allowedValues.length ? v.allowedValues : undefined }));
+    if (scope.variables !== false) data.vars = p.variables.map(v => ({ id: v.id, nm: v.name, ty: v.dataType, u: v.unit, al: v.allowedValues }));
     if (scope.observations && scope.observations !== 'none') {
-      let obs = [...p.observations].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      let obs = p.observations.filter(o => !(scope.checklists !== false && o.sourceType === 'checklist'));
+      obs.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
       if (scope.observations === 'linked') { const linked = new Set(p.evidenceRefs.filter(e => e.evidenceType === 'observation').map(e => e.evidenceId)); obs = obs.filter(o => linked.has(o.id)); }
       if (scope.observations === 'recent') { const lim = U.addDays(U.dayKey(new Date()), -(Number(scope.days) || 30)); obs = obs.filter(o => U.dayKey(o.timestamp) >= lim); }
       const max = Number(scope.maxObservations) || 500;
-      data.observationsIncluded = Math.min(obs.length, max) + ' of ' + p.observations.length;
-      data.observations = obs.slice(0, max).reverse().map(o => ({
-        id: o.id, timestamp: o.timestamp, sourceType: o.sourceType, subject: o.subject || undefined, values: o.values, description: o.description || undefined,
-        tags: o.tags && o.tags.length ? o.tags : undefined, relatedNodeIds: M.nodesForEvidence(p, 'observation', o.id).map(n => n.id), abnormal: o.metadata && o.metadata.abnormal ? true : undefined,
-        checklistAnswerId: o.metadata && o.metadata.answerId ? o.metadata.answerId : undefined
-      }));
+      obs = obs.slice(0, max).reverse();
+      const varIds = p.variables.map(v => v.id).filter(id => obs.some(o => o.values && o.values[id] !== undefined && o.values[id] !== null));
+      data.obs = {
+        cols: ['id', 'time', 'src', 'subj', 'note', ...varIds],
+        rows: obs.map(o => [o.id, shortTime(o.timestamp), o.sourceType[0], o.subject || '', cut(o.description, 100) || '', ...varIds.map(id => { const x = o.values[id]; return x === undefined ? null : bool01(x); })])
+      };
     }
     if (scope.checklists !== false) {
-      data.checklistTemplates = p.checklistTemplates.map(t => ({ id: t.id, name: t.name, description: t.description, questions: t.questions.map(q => ({ id: q.id, title: q.title, description: q.description || undefined, type: q.type, mandatory: q.mandatory, allowedValues: q.allowedValues.length ? q.allowedValues : undefined, variableId: q.variableId || undefined, thresholds: q.thresholds, condition: q.condition || undefined })) }));
-      data.checklistExecutions = p.checklistExecutions.map(e => {
-        const t = M.byId(p.checklistTemplates, e.templateId);
-        return { id: e.id, templateId: e.templateId, executionDate: e.executionDate, subject: e.subject || undefined, status: e.status, comments: e.comments || undefined, relatedNodeIds: M.nodesForEvidence(p, 'checklistExecution', e.id).map(n => n.id),
-          answers: e.answers.map(a => { const q = t && t.questions.find(x => x.id === a.questionId); return { id: a.id, questionId: a.questionId, value: a.value, comment: a.comment || undefined, abnormal: q && RCA.checklist.isAbnormal(q, a.value) ? true : undefined }; }) };
-      });
+      data.checklists = p.checklistTemplates.map(t => ({ id: t.id, nm: t.name, q: t.questions.map(q => [q.id, q.title, q.type, q.variableId || '']) }));
+      data.runs = p.checklistExecutions.map(e => ({
+        id: e.id, tpl: e.templateId, time: shortTime(e.executionDate), subj: e.subject, st: e.status === 'completed' ? undefined : e.status,
+        nodes: M.nodesForEvidence(p, 'checklistExecution', e.id).map(n => n.id),
+        a: e.answers.map(a => [a.id, a.questionId, a.count > 1 ? a.value + 'x' + a.count : a.value, ...(a.comment ? [cut(a.comment, 80)] : [])])
+      }));
     }
-    if (scope.analysis !== false) data.analysisResults = p.analysisResults.map(r => ({ id: r.id, title: r.title, method: r.method, variables: r.variables, n: r.n, period: r.period, statistic: trimStat(r.statistic), interpretation: r.interpretation || undefined, missingData: r.missing, limitations: r.limitations, relatedNodeIds: M.nodesForEvidence(p, 'analysisResult', r.id).map(n => n.id), createdAt: r.createdAt }));
-    if (scope.questions !== false) data.openQuestions = p.questions.filter(q => q.status === 'open').map(q => q.text);
-    return data;
+    if (scope.analysis !== false) data.stats = p.analysisResults.map(r => ({ id: r.id, ti: r.title, me: r.method, n: r.n, per: r.period && r.period.from ? r.period.from + '..' + r.period.to : undefined, st: trimStat(r.statistic), in: r.interpretation, nodes: M.nodesForEvidence(p, 'analysisResult', r.id).map(n => n.id) }));
+    if (scope.questions !== false) data.openQ = p.questions.filter(q => q.status === 'open').map(q => q.text);
+    return prune(data);
   }
 
   function trimStat(s) {
     if (!s) return s; const c = Object.assign({}, s);
-    if (Array.isArray(c.lags)) c.lags = c.lags.filter(l => Number.isFinite(l.r)).map(l => ({ lag: l.lag, r: Number(l.r.toFixed(3)), n: l.n }));
-    return JSON.parse(JSON.stringify(c, (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Number(v.toFixed(4)) : v));
+    delete c.lags; delete c.perVariable;
+    if (Array.isArray(c.trends)) c.trends = c.trends.map(t => ({ v: t.name, n: t.n, slope30d: t.slopePer30d, rho: t.spearmanRho, p: t.p }));
+    return c;
   }
+
+  const LEGEND = 'Keys: ty=type st=status cf=confidence% ti=title de=description no=notes ob=observation ids an=checklist answer ids ru=checklist run ids ar=analysis ids; links: s=cause t=effect; vars: nm=name u=unit al=allowed values; obs: src a=activity j=journal, value columns are variable ids, booleans 1/0; runs.a=[answerId,questionId,value("yesx3"=yes counted 3 times),comment?]; checklists.q=[id,title,type,variableId].';
+
+  const RESPONSE_TEMPLATE = (pid, op) => '{"schemaVersion":"1.0","projectId":"' + pid + '","operation":"' + op + '","summary":"…","changes":{' +
+    '"addNodes":[{"id":"ai-n1","title":"…","type":"root_cause|contributing_factor|external_factor|intermediate_effect|observable_symptom","confidence":40,"description":"…","rationale":"…","relatedObservationIds":[],"relatedChecklistAnswerIds":[]}],' +
+    '"addRelationships":[{"id":"ai-r1","sourceNodeId":"<cause id>","targetNodeId":"<effect id>","confidence":40,"description":"…"}],' +
+    '"updateNodes":[{"id":"<existing>","confidence":30,"status":"hypothesis|rejected","reason":"…"}],"updateRelationships":[{"id":"<existing>","confidence":30,"reason":"…"}],' +
+    '"suggestedVariables":[{"id":"ai-v1","name":"…","dataType":"number|integer|boolean|text|single_select|multi_select|date|datetime","unit":"…"}],' +
+    '"suggestedObservations":[{"description":"…","variableName":"…"}]},' +
+    '"issues":[{"type":"' + ISSUE_TYPES.join('|') + '","description":"…","nodeIds":[]}],"followUpQuestions":["…"]}';
 
   function buildPrompt(p, op, scope, extra, focusNodeId) {
     const data = serialize(p, scope);
     const focus = focusNodeId ? M.getNode(p, focusNodeId) : null;
-    const ex = JSON.parse(JSON.stringify(EXAMPLE).replace('<projectId>', p.id));
-    ex.operation = op;
-    const lines = [
-      'You are an experienced root cause analysis (RCA) facilitator and reliability engineer. You help investigate the problem described in the project data below.',
-      '',
-      OPS[op].text,
-      focus ? '\nFOCUS: Concentrate on node "' + focus.title + '" (id ' + focus.id + ') and its causes/effects.' : '',
-      extra ? '\nADDITIONAL INSTRUCTIONS FROM THE INVESTIGATOR:\n' + extra : '',
-      '',
-      'RULES (mandatory):',
-      '1. Reply with exactly ONE JSON object that conforms to the RESPONSE JSON SCHEMA below. Put it in a single ```json code block. No other text before or after.',
-      '2. Use "schemaVersion": "' + AI_SCHEMA_VERSION + '", "projectId": "' + p.id + '", "operation": "' + op + '".',
-      '3. Preserve existing data: never rename, re-number or delete existing IDs, and do not repeat existing nodes or relationships in addNodes/addRelationships. Reference existing items by their exact IDs.',
-      '4. Every NEW item (node, relationship, variable) needs a unique ID that starts with "ai-" (e.g. "ai-node-001", "ai-rel-001", "ai-var-001") and does not exist in the project data.',
-      '5. All new nodes must have "status": "hypothesis". Never set any status to "confirmed" – only the investigator confirms causes.',
-      '6. To change existing nodes or relationships use updateNodes / updateRelationships with the "id", only the changed fields, and a "reason". Be very cautious with nodes whose status is "confirmed".',
-      '7. Relationship direction: sourceNodeId is the CAUSE, targetNodeId is the EFFECT. Do not create causal cycles.',
-      '7a. TRUNK RULE: causes (root_cause, contributing_factor, external_factor) never link directly to consequences (intermediate_effect, observable_symptom). Every path from causes to consequences goes through a central_problem node: cause → central_problem → effect. Causes may link to other causes, effects to other effects.',
-      '8. Node types: root_cause = fundamental underlying cause; contributing_factor = increases likelihood/severity; external_factor = outside the investigated system; central_problem = the main investigated problem; intermediate_effect = consequence of another event; observable_symptom = measurable/observable result.',
-      '9. "confidence" (0–100) expresses how well the item is supported by the evidence. Statistical correlation alone is not proof of causation.',
-      '10. Only cite evidence (evidenceRefs, relatedObservationIds, relatedChecklistAnswerIds) using IDs that exist in the project data and that actually support the item.',
-      '11. Use "issues" for problems found and "followUpQuestions" for questions to the investigator. Use empty arrays where you have nothing to add.',
-      '',
-      'PROJECT DATA (JSON):',
-      '```json', JSON.stringify(data, null, 1), '```',
-      '',
-      'RESPONSE JSON SCHEMA:',
-      '```json', JSON.stringify(RESPONSE_SCHEMA), '```',
-      '',
-      'EXAMPLE RESPONSE (illustrative only – replace with your own content):',
-      '```json', JSON.stringify(ex, null, 1), '```'
-    ];
-    return lines.filter(l => l !== '').join('\n').replace(/\nRULES/, '\n\nRULES').replace(/\nPROJECT DATA/, '\n\nPROJECT DATA').replace(/\nRESPONSE JSON SCHEMA/, '\n\nRESPONSE JSON SCHEMA').replace(/\nEXAMPLE RESPONSE/, '\n\nEXAMPLE RESPONSE');
+    return [
+      'Act as an expert root cause analysis facilitator. ' + OPS[op].text,
+      focus ? 'Focus on node ' + focus.id + ' ("' + focus.title + '").' : '',
+      extra ? 'Investigator note: ' + extra : '',
+      'RULES: Reply with ONE minified JSON object in a ```json block, nothing else, matching the TEMPLATE; omit empty fields/arrays. ' +
+      'Never change or reuse existing IDs; new IDs start with "ai-". New nodes are hypotheses; never set status "confirmed". ' +
+      'Links go cause→effect. Causes (root_cause, contributing_factor, external_factor) reach effects (intermediate_effect, observable_symptom) only via the central_problem node. No cycles. ' +
+      'Cite only existing IDs as evidence. Correlation is not causation.',
+      LEGEND,
+      'DATA:' + JSON.stringify(data),
+      'TEMPLATE:' + RESPONSE_TEMPLATE(p.id, op)
+    ].filter(Boolean).join('\n');
   }
 
   // ---------- view ----------

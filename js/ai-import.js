@@ -99,8 +99,8 @@
       if (otherRefs.length) warn.push('Unresolvable evidence references kept as notes: ' + otherRefs.join(', '));
       items.push({
         kind: 'addNode', origId: n.id, id: newId, label: 'Add ' + M.typeLabel(n.type) + ': ' + (n.title || '(untitled)'),
-        detail: [n.description, n.rationale ? 'Rationale: ' + n.rationale : '', 'Confidence ' + (Number(n.confidence) || 0) + '%'].filter(Boolean).join('\n'),
-        data: { title: String(n.title || '').slice(0, 200), description: String(n.description || ''), type: n.type, confidence: Math.max(0, Math.min(100, Number(n.confidence) || 0)), notes: n.rationale ? 'AI rationale: ' + n.rationale : '',
+        detail: [n.description, n.rationale ? 'Rationale: ' + n.rationale : '', 'Confidence ' + (n.confidence === undefined ? 50 : Number(n.confidence) || 0) + '%'].filter(Boolean).join('\n'),
+        data: { title: String(n.title || '').slice(0, 200), description: String(n.description || ''), type: n.type, confidence: n.confidence === undefined ? 50 : Math.max(0, Math.min(100, Number(n.confidence) || 0)), notes: n.rationale ? 'AI rationale: ' + n.rationale : '',
           obs: obsRefs.filter(x => obsIds.has(x)), ans: ansRefs.filter(x => answerIds.has(x)), notesRefs: otherRefs },
         errors: errs, warnings: warn, checked: !errs.length
       });

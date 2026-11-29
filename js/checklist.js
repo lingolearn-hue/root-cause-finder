@@ -12,7 +12,8 @@ RCA.checklist = (function () {
   let mainRef = null, pRef = null;
 
   // ---------- answer helpers ----------
-  function answerText(q, v) {
+  function answerText(q, v, count) {
+    if (count > 1 && v === 'yes') return 'Yes ×' + count;
     if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '–';
     if (q && (q.type === 'yes_no' || q.type === 'yes_no_na')) return v === 'yes' ? 'Yes' : v === 'no' ? 'No' : v === 'na' ? 'N/A' : String(v);
     if (Array.isArray(v)) return v.join(', ');
@@ -73,6 +74,17 @@ RCA.checklist = (function () {
         let o = existing.find(x => x.metadata.answerId === a.id);
         if (!o) { o = M.newObservation(p.id, { sourceType: 'checklist' }); p.observations.push(o); }
         o.timestamp = exec.executionDate; o.subject = exec.subject; o.values = { [variable.id]: val };
+        // Compact-mode counter → numeric companion variable "<name> (count)" for correlation/time series
+        if ((q.type === 'yes_no' || q.type === 'yes_no_na') && typeof a.count === 'number' && (a.value === 'yes' || a.value === 'no')) {
+          let cv = q.countVariableId ? M.getVar(p, q.countVariableId) : null;
+          if (!cv) {
+            const nm = variable.name + ' (count)';
+            cv = p.variables.find(x => x.name === nm && x.dataType === 'integer') || M.newVariable({ name: nm, dataType: 'integer', category: 'Checklist', min: 0, description: 'How often "Yes" was tapped in compact checklist mode' });
+            if (!M.getVar(p, cv.id)) p.variables.push(cv);
+            q.countVariableId = cv.id;
+          }
+          o.values[cv.id] = a.value === 'yes' ? Math.max(1, a.count) : 0;
+        }
         o.description = 'Checklist "' + tpl.name + '": ' + q.title + (a.comment ? ' – ' + a.comment : '');
         o.tags = ['checklist']; o.updatedAt = U.nowIso();
         o.metadata = { executionId: exec.id, answerId: a.id, questionId: q.id, templateId: tpl.id, abnormal: isAbnormal(q, a.value) || undefined };
@@ -203,59 +215,103 @@ RCA.checklist = (function () {
     return { node, get };
   }
 
+  // ---------- execution form (compact / verbose) ----------
+  function getMode() { try { return localStorage.getItem('rca.checklistMode') || 'verbose'; } catch (e) { return 'verbose'; } }
+  function setMode(m) { try { localStorage.setItem('rca.checklistMode', m); } catch (e) { /* ignore */ } }
+  const isYesNo = (q) => q.type === 'yes_no' || q.type === 'yes_no_na';
+
+  /** Compact No / N/A / Yes buttons. Tapping Yes again increments a counter; long-press Yes decrements. */
+  function tripleButtons(w, onChange) {
+    const mk = (v, label) => el('button', { type: 'button', class: 'tri tri-' + v, dataset: { v } }, label);
+    const no = mk('no', 'No'), na = mk('na', 'N/A'), yes = mk('yes', 'Yes');
+    const paint = () => {
+      for (const b of [no, na, yes]) b.classList.toggle('on', w.value === b.dataset.v);
+      yes.textContent = w.value === 'yes' && w.count > 1 ? 'Yes ' + w.count : 'Yes';
+    };
+    no.addEventListener('click', () => { if (w.value === 'no') { w.value = null; w.count = undefined; } else { w.value = 'no'; w.count = 0; } paint(); onChange(); });
+    na.addEventListener('click', () => { if (w.value === 'na') w.value = null; else w.value = 'na'; w.count = undefined; paint(); onChange(); });
+    let timer = null, longFired = false;
+    yes.addEventListener('pointerdown', () => { longFired = false; timer = setTimeout(() => { longFired = true; if (w.value === 'yes' && w.count > 1) { w.count--; paint(); onChange(); if (navigator.vibrate) navigator.vibrate(15); } }, 550); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => yes.addEventListener(ev, () => clearTimeout(timer)));
+    yes.addEventListener('contextmenu', (e) => e.preventDefault());
+    yes.addEventListener('click', () => { if (longFired) return; if (w.value === 'yes') w.count = (w.count || 1) + 1; else { w.value = 'yes'; w.count = 1; } paint(); onChange(); });
+    paint();
+    return el('div', { class: 'tri-row' }, no, na, yes);
+  }
+
   function executionDialog(p, exec, templateId) {
     const isNew = !exec;
     const tpl = M.byId(p.checklistTemplates, exec ? exec.templateId : templateId);
     if (!tpl) { U.toast('Template not found', 'error'); return; }
     exec = exec || M.newExecution(p.id, { templateId: tpl.id });
+    let mode = getMode();
+    const work = {};
+    for (const q of tpl.questions) { const a = exec.answers.find(x => x.questionId === q.id); work[q.id] = { value: a ? a.value : null, count: a ? a.count : undefined, comment: a ? a.comment : '' }; }
+    const values = () => { const r = {}; for (const q of tpl.questions) r[q.id] = work[q.id].value; return r; };
+
     const date = el('input', { type: 'datetime-local', value: U.toLocalInput(exec.executionDate) });
-    const subject = el('input', { type: 'text', value: exec.subject, placeholder: 'e.g. Pump P-101', list: 'exec-subjects' });
+    const subject = el('input', { type: 'text', value: exec.subject, placeholder: 'e.g. P-101, Me', list: 'exec-subjects' });
     const dl = el('datalist', { id: 'exec-subjects' }, [...new Set([...p.checklistExecutions.map(e => e.subject), ...p.observations.map(o => o.subject)].filter(Boolean))].map(s => el('option', { value: s })));
     const comments = el('textarea', { rows: 2, value: exec.comments });
     const nodes = RCA.collector.nodePicker(p, M.nodesForEvidence(p, 'checklistExecution', exec.id).map(n => n.id));
-    const inputs = {};
-    const qRows = {};
-    const byQ = () => { const r = {}; for (const q of tpl.questions) r[q.id] = inputs[q.id].input.get(); return r; };
-    const updateVisibility = () => {
-      const a = byQ();
-      for (const q of tpl.questions) {
-        qRows[q.id].style.display = isVisible(q, a) ? '' : 'none';
-        qRows[q.id].classList.toggle('abnormal', isAbnormal(q, a[q.id]));
-      }
-    };
     const qList = el('div', { class: 'exec-questions' });
-    for (const q of tpl.questions) {
-      const a = exec.answers.find(x => x.questionId === q.id);
-      const input = answerInput(q, a ? a.value : null, updateVisibility);
-      const comment = el('input', { type: 'text', value: a ? a.comment : '', placeholder: 'Comment', class: 'answer-comment' });
-      inputs[q.id] = { input, comment };
-      const v = q.variableId ? M.getVar(p, q.variableId) : null;
-      qRows[q.id] = el('div', { class: 'exec-q' },
-        el('div', { class: 'exec-q-title' }, q.title, q.mandatory ? el('span', { class: 'req', title: 'Mandatory' }, ' *') : null,
-          v ? el('span', { class: 'badge', title: 'Feeds analysis variable' }, '∿ ' + v.name) : null, el('span', { class: 'badge danger abn-flag' }, 'abnormal')),
-        q.description ? el('div', { class: 'muted small' }, q.description) : null,
-        el('div', { class: 'row gap wrap' }, input.node, comment));
-      qList.appendChild(qRows[q.id]);
+    const rows = {};
+    const updateVisibility = () => {
+      const v = values();
+      for (const q of tpl.questions) { if (!rows[q.id]) continue; rows[q.id].style.display = isVisible(q, v) ? '' : 'none'; rows[q.id].classList.toggle('abnormal', isAbnormal(q, v[q.id])); }
+    };
+    function drawQuestions() {
+      U.clear(qList); qList.className = 'exec-questions mode-' + mode;
+      for (const q of tpl.questions) {
+        const w = work[q.id];
+        const v = q.variableId ? M.getVar(p, q.variableId) : null;
+        const req = q.mandatory ? el('span', { class: 'req', title: 'Mandatory' }, ' *') : null;
+        if (mode === 'compact') {
+          let control;
+          if (isYesNo(q)) control = tripleButtons(w, updateVisibility);
+          else { const inp = answerInput(q, w.value, () => { w.value = inp.get(); updateVisibility(); }); control = inp.node; }
+          rows[q.id] = el('div', { class: 'cq' + (q.type === 'multi_select' ? ' cq-wide' : '') }, el('span', { class: 'cq-title', title: q.title }, q.title, req), control);
+        } else {
+          const inp = answerInput(q, w.value, () => { const nv = inp.get(); if (isYesNo(q)) { if (nv === 'yes' && w.value !== 'yes') w.count = undefined; if (nv !== 'yes' && nv !== 'no') w.count = undefined; if (nv === 'no' && typeof w.count === 'number') w.count = 0; } w.value = nv; updateVisibility(); });
+          const comment = el('input', { type: 'text', value: w.comment || '', placeholder: 'Comment', class: 'answer-comment' });
+          comment.addEventListener('input', () => { w.comment = comment.value; });
+          rows[q.id] = el('div', { class: 'exec-q' },
+            el('div', { class: 'exec-q-title' }, q.title, req,
+              w.value === 'yes' && w.count > 1 ? el('span', { class: 'badge' }, '×' + w.count) : null,
+              v ? el('span', { class: 'badge', title: 'Feeds analysis variable' }, '∿ ' + v.name) : null, el('span', { class: 'badge danger abn-flag' }, 'abnormal')),
+            q.description ? el('div', { class: 'muted small' }, q.description) : null,
+            el('div', { class: 'row gap wrap' }, inp.node, comment));
+        }
+        qList.appendChild(rows[q.id]);
+      }
+      updateVisibility();
     }
+    const modeBtn = (m, label) => el('button', { type: 'button', class: 'seg' + (mode === m ? ' on' : ''), onclick: (e) => { mode = m; setMode(m); e.currentTarget.parentNode.querySelectorAll('.seg').forEach(b => b.classList.toggle('on', b === e.currentTarget)); drawQuestions(); } }, label);
+    drawQuestions();
     const gen = p.observations.filter(o => o.metadata && o.metadata.executionId === exec.id);
     const body = el('div', { class: 'form' },
-      el('div', { class: 'muted' }, tpl.name + (tpl.description ? ' – ' + tpl.description : '')),
+      el('div', { class: 'row between' }, el('span', { class: 'muted small' }, tpl.name + (tpl.description ? ' – ' + tpl.description : '')),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Display mode' }, modeBtn('compact', 'Compact'), modeBtn('verbose', 'Verbose'))),
       el('div', { class: 'row gap' }, U.field('Execution date', date), U.field('Subject', subject), dl),
-      qList, U.field('Overall comments', comments), el('h4', {}, 'Related RCA nodes'), nodes.node,
+      qList,
+      el('div', { class: 'muted small compact-hint' }, 'Compact: tap Yes again to count repeats, long-press Yes to count down, tap a selected button again to clear it.'),
+      U.field('Overall comments', comments), el('h4', {}, 'Related RCA nodes'), nodes.node,
       !isNew && gen.length ? el('div', { class: 'small' }, 'Generated observations: ', gen.map(o => el('a', { class: 'chip', href: '#/collector?obs=' + encodeURIComponent(o.id) }, RCA.collector.valuesSummary(p, o, 40)))) : null,
-      el('div', { class: 'muted small' }, 'Answers linked to an analysis variable become observations when the run is saved as completed. Editing updates them instead of creating duplicates.'));
-    setTimeout(updateVisibility, 0);
+      el('div', { class: 'muted small' }, 'Answers linked to an analysis variable become observations when the run is completed. Yes counts become a "(count)" variable for analysis. Editing updates observations instead of duplicating them.'));
     const save = (status) => {
-      const a = byQ();
+      const v = values();
       if (status === 'completed') {
-        const missing = tpl.questions.filter(q => q.mandatory && isVisible(q, a) && (a[q.id] === null || a[q.id] === undefined));
+        const missing = tpl.questions.filter(q => q.mandatory && isVisible(q, v) && (v[q.id] === null || v[q.id] === undefined));
         if (missing.length) { U.toast('Mandatory: ' + missing.map(q => q.title).join(', '), 'error'); return false; }
       }
       exec.executionDate = U.fromLocalInput(date.value); exec.subject = subject.value.trim(); exec.comments = comments.value; exec.status = status; exec.updatedAt = U.nowIso();
       const old = new Map(exec.answers.map(x => [x.questionId, x]));
-      exec.answers = tpl.questions.filter(q => a[q.id] !== null && a[q.id] !== undefined || inputs[q.id].comment.value.trim()).map(q => {
+      exec.answers = tpl.questions.filter(q => (v[q.id] !== null && v[q.id] !== undefined) || (work[q.id].comment || '').trim()).map(q => {
         const prev = old.get(q.id) || M.newAnswer({ questionId: q.id });
-        prev.value = isVisible(q, a) ? a[q.id] : null; prev.comment = inputs[q.id].comment.value.trim(); return prev;
+        const w = work[q.id];
+        prev.value = isVisible(q, v) ? w.value : null; prev.comment = (w.comment || '').trim();
+        if (isYesNo(q) && typeof w.count === 'number' && (prev.value === 'yes' || prev.value === 'no')) prev.count = w.count; else delete prev.count;
+        return prev;
       });
       if (isNew) p.checklistExecutions.push(exec);
       M.setNodeLinks(p, 'checklistExecution', exec.id, nodes.get(), false);
@@ -265,7 +321,7 @@ RCA.checklist = (function () {
       refresh();
     };
     U.modal({
-      title: (isNew ? 'Run checklist: ' : 'Checklist run: ') + tpl.name, wide: true, sticky: true, body,
+      title: 'Run: ' + tpl.name, wide: true, sticky: true, body,
       buttons: [
         !isNew ? {
           label: 'Delete', kind: 'danger', onClick: async () => {
@@ -275,7 +331,7 @@ RCA.checklist = (function () {
             M.cleanup(p); S.touch(p, 'Checklist run deleted'); refresh();
           }
         } : null,
-        { label: 'Cancel' }, { label: 'Save draft', onClick: () => save('draft') }, { label: 'Complete', kind: 'primary', onClick: () => save('completed') }].filter(Boolean)
+        { label: 'Cancel' }, { label: 'Draft', onClick: () => save('draft') }, { label: 'Complete', kind: 'primary', onClick: () => save('completed') }].filter(Boolean)
     });
   }
 
@@ -338,7 +394,7 @@ RCA.checklist = (function () {
       const t = M.byId(p.checklistTemplates, e.templateId);
       for (const a of e.answers) {
         const q = t && t.questions.find(x => x.id === a.questionId);
-        rows.push([e.id, e.executionDate, t ? t.name : '', e.subject, e.status, a.questionId, q ? q.title : '', q ? q.type : '', answerText(q, a.value), q && isAbnormal(q, a.value) ? 1 : 0, a.comment]);
+        rows.push([e.id, e.executionDate, t ? t.name : '', e.subject, e.status, a.questionId, q ? q.title : '', q ? q.type : '', answerText(q, a.value, a.count), q && isAbnormal(q, a.value) ? 1 : 0, a.comment]);
       }
     }
     U.download('rca_checklists_' + U.safeFileName(p.name) + '.csv', '﻿' + U.toCsv(rows), 'text/csv');

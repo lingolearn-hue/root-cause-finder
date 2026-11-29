@@ -85,7 +85,7 @@ RCA.app = (function () {
       el('p', {}, 'Local-first root cause analysis: causal tree, evidence collection, checklists, correlation analysis and AI prompt exchange. All data stays in this browser until you export it.'),
       el('div', { class: 'row gap' },
         el('button', { class: 'btn primary', onclick: newProjectDialog }, 'Create project'),
-        el('button', { class: 'btn', onclick: () => RCA.sample.create() }, 'Load example project'),
+        el('button', { class: 'btn', onclick: () => RCA.sample.chooser() }, 'Load example project…'),
         el('button', { class: 'btn', onclick: importDialog }, 'Import project / backup'))));
   }
 
@@ -221,7 +221,28 @@ RCA.app = (function () {
         el('button', { class: 'btn', onclick: () => S.exportProject(p.id) }, 'Export project (JSON)'),
         el('button', { class: 'btn', onclick: () => RCA.collector.exportCsv(p) }, 'Export observations (CSV)'),
         el('button', { class: 'btn', onclick: () => RCA.checklist.exportCsv(p) }, 'Export checklist answers (CSV)'),
-        el('button', { class: 'btn', onclick: () => checkIntegrity(p) }, 'Check data integrity')));
+        el('button', { class: 'btn', onclick: () => checkIntegrity(p) }, 'Check data integrity'),
+        el('button', { class: 'btn danger', onclick: () => clearDataDialog(p) }, 'Clear collected data…')));
+  }
+
+  function clearDataDialog(p) {
+    const ana = el('input', { type: 'checkbox', checked: true });
+    const ai = el('input', { type: 'checkbox' });
+    U.modal({
+      title: 'Clear collected data',
+      body: el('div', { class: 'stack' },
+        el('p', {}, 'Deletes ' + p.observations.length + ' observations and ' + p.checklistExecutions.length + ' checklist runs, plus their evidence links. Keeps the tree, variables/categories, journal and checklist templates.'),
+        el('label', { class: 'row gap' }, ana, ' Also delete ' + p.analysisResults.length + ' saved analysis results'),
+        el('label', { class: 'row gap' }, ai, ' Also delete AI exchange history'),
+        el('p', { class: 'muted small' }, 'Tip: export the project first if you might need the data again. This cannot be undone.')),
+      buttons: [{ label: 'Cancel' }, {
+        label: 'Clear data', kind: 'danger', onClick: () => {
+          const n = M.clearData(p, { analysis: ana.checked, aiHistory: ai.checked });
+          S.touch(p, 'Cleared data: ' + n.observations + ' observations, ' + n.runs + ' runs, ' + n.analysis + ' analysis results');
+          U.toast('Data cleared – structure kept', 'success'); RCA.app.go('settings');
+        }
+      }]
+    });
   }
 
   function checkIntegrity(p) {
@@ -281,7 +302,7 @@ RCA.app = (function () {
             else U.toast('Not supported by this browser', 'warn');
           }
         }, 'Request persistent storage'),
-        el('button', { class: 'btn', onclick: () => RCA.sample.create() }, 'Add example project')));
+        el('button', { class: 'btn', onclick: () => RCA.sample.chooser() }, 'Add example project…')));
   }
 
   /** Copy header texts into data-label of cells so tables can render as cards on phones. */

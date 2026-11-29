@@ -128,3 +128,29 @@ input[type=range] { padding: 0; flex: 1; } input[readonly] { background: var(--s
   .matrix td { width: 40px; height: 30px; }
   .card > .table-wrap:has(.matrix) { overflow-x: auto; }
 }
+
+/* ---------- v03: checklist compact mode ---------- */
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 18px; overflow: hidden; flex-shrink: 0; }
+.segmented .seg { border: none; background: var(--surface); padding: .3rem .8rem; font: inherit; font-size: .85rem; cursor: pointer; color: var(--muted); min-height: 34px; }
+.segmented .seg.on { background: var(--primary); color: #fff; font-weight: 600; }
+.exec-questions.mode-verbose + .compact-hint { display: none; }
+.exec-questions.mode-compact { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cq { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; border-bottom: 1px solid #ecebe6; background: var(--surface); min-height: 48px; }
+.cq:last-child { border-bottom: none; }
+.cq.abnormal { background: #fff6f5; box-shadow: inset 3px 0 0 #e39a91; }
+.cq-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.cq > input, .cq > select { flex: 0 0 42%; max-width: 42%; }
+.cq > .multi { flex: 0 1 50%; }
+.tri-row { display: flex; gap: 4px; flex-shrink: 0; }
+.tri { min-width: 52px; min-height: 40px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: inherit; font-weight: 600; cursor: pointer; padding: 0 .5rem; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.tri.tri-no.on { background: #fde0dc; border-color: #d98b83; color: #8c1d18; }
+.tri.tri-na.on { background: #ecebe6; border-color: #a9a79d; color: #333; }
+.tri.tri-yes.on { background: #dcefdc; border-color: #6fae6a; color: #1b5e20; }
+.tri.tri-yes { min-width: 60px; }
+.example-btn { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; width: 100%; text-align: left; white-space: normal; padding: .7rem .9rem; }
+.cq.cq-wide { flex-wrap: wrap; padding-bottom: .5rem; }
+.cq.cq-wide .cq-title { flex: 1 0 100%; white-space: normal; }
+.cq.cq-wide > .multi { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: .35rem; }
+.cq.cq-wide > .multi label { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .65rem; border: 1px solid #d9d7cf; border-radius: 999px; margin: 0; min-height: 36px; }
+.cq.cq-wide > .multi label:has(input:checked) { background: #e7f1ea; border-color: #2f6b45; }
+.cq.cq-wide > .multi input[type=checkbox] { width: 18px; height: 18px; }
