@@ -5,7 +5,7 @@
 'use strict';
 window.RCA = window.RCA || {};
 RCA.views = RCA.views || {};
-RCA.APP_VERSION = 'v01';
+RCA.APP_VERSION = 'v01b';
 
 // Make Element.append ignore null/undefined/false (used for optional UI parts) and flatten arrays.
 (function () {

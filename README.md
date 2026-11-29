@@ -1,4 +1,4 @@
-# RCA Workbench (v01)
+# RCA Workbench (v01b)
 
 Local-first root cause analysis app built with plain HTML, CSS and JavaScript. It needs no backend and no build step.
 
