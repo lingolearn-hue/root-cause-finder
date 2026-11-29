@@ -167,7 +167,8 @@ RCA.tree = (function () {
         el('button', { class: 'btn icon', title: 'Zoom in', onclick: () => zoomBy(1.2) }, '+'),
         el('button', { class: 'btn icon', title: 'Zoom out', onclick: () => zoomBy(1 / 1.2) }, '−'),
         search, filterBtn,
-        el('button', { class: 'btn', title: 'Download tree as SVG image', onclick: exportSvg }, 'SVG')));
+        el('button', { class: 'btn', title: 'Download tree as SVG image', onclick: exportSvg }, 'SVG'),
+        el('button', { class: 'btn mobile-only', title: 'Overview, legend and node list', onclick: () => { st.panelOpen = !st.panelOpen; st.selected = null; draw(); renderPanel(); } }, 'ⓘ List')));
   }
 
   function filterDialog() {
@@ -201,10 +202,16 @@ RCA.tree = (function () {
     if (!vis.length) { st.t = { x: w / 2, y: h / 2, k: 1 }; views.set(p.id, st.t); return; }
     let x0 = Infinity, x1 = -Infinity, y0 = 0, y1 = 0;
     for (const n of vis) { x0 = Math.min(x0, n.x - 100); x1 = Math.max(x1, n.x + 100); y0 = Math.min(y0, n.y - 50); y1 = Math.max(y1, n.y + 50); }
-    const k = Math.max(0.2, Math.min(1.4, Math.min(w / (x1 - x0 + 40), h / (y1 - y0 + 40))));
-    st.t = { k, x: w / 2 - k * (x0 + x1) / 2, y: h / 2 - k * (y0 + y1) / 2 };
+    let k = Math.max(0.2, Math.min(1.4, Math.min(w / (x1 - x0 + 40), h / (y1 - y0 + 40))));
+    let cx = (x0 + x1) / 2;
+    if (isPhone() && k < 0.62) { // keep labels readable on phones; centre on the trunk instead of squeezing everything
+      k = 0.62; const prob = vis.find(n => n.type === 'central_problem'); if (prob) cx = prob.x;
+    }
+    st.t = { k, x: w / 2 - k * cx, y: h / 2 - k * (y0 + y1) / 2 };
     views.set(p.id, st.t);
   }
+
+  const isPhone = () => window.matchMedia('(max-width: 820px)').matches;
 
   function centerOn(n) {
     if (!n) return; const [w, h] = svgSize(); const k = st.t ? st.t.k : 1;
@@ -274,9 +281,10 @@ RCA.tree = (function () {
       const isSel = sel && sel.kind === 'rel' && sel.id === r.id;
       const dim = focus && !(focus.has(r.sourceNodeId) && focus.has(r.targetNodeId));
       const w = 1.5 + (Number(r.confidence) || 0) / 20;
+      const viol = M.crossesGround(p, r.sourceNodeId, r.targetNodeId);
       eg.appendChild(svg('path', {
-        d, fill: 'none', stroke: r.cycleFlag ? COLORS.cycle : isSel ? COLORS.select : under ? COLORS.root : COLORS.branch,
-        'stroke-width': isSel ? w + 2 : w, 'stroke-linecap': 'round', 'stroke-dasharray': r.cycleFlag ? '6 4' : (r.origin === 'ai' ? '2 4' : null),
+        d, fill: 'none', stroke: r.cycleFlag ? COLORS.cycle : viol ? COLORS.connect : isSel ? COLORS.select : under ? COLORS.root : COLORS.branch,
+        'stroke-width': isSel ? w + 2 : w, 'stroke-linecap': 'round', 'stroke-dasharray': r.cycleFlag || viol ? '6 4' : (r.origin === 'ai' ? '2 4' : null),
         'marker-end': r.cycleFlag ? 'url(#arrow-red)' : 'url(#arrow)', opacity: dim ? 0.2 : 0.9
       }));
       const hit = svg('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 14, class: 'edge-hit', 'data-rel': r.id });
@@ -340,24 +348,43 @@ RCA.tree = (function () {
 
   function attachInteraction(p) {
     const s = st.svg; let drag = null; let rafPending = false;
+    const pointers = new Map(); let pinch = null;
+    const pinchInfo = () => { const [a, b] = [...pointers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
     const redraw = () => { if (rafPending) return; rafPending = true; requestAnimationFrame(() => { rafPending = false; draw(); }); };
     s.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      const r0 = s.getBoundingClientRect();
+      pointers.set(e.pointerId, { x: e.clientX - r0.left, y: e.clientY - r0.top });
+      s.setPointerCapture(e.pointerId);
+      if (pointers.size === 2) { const pi = pinchInfo(); pinch = { d0: pi.d, t0: Object.assign({}, st.t) }; if (drag && drag.kind === 'node' && drag.moved) { drag.n.manual = true; S.touch(p, null, 'layout'); } drag = null; return; }
+      if (pointers.size > 2) return;
       const nodeEl = e.target.closest('[data-node]'); const relEl = e.target.closest('[data-rel]');
       const w = toWorld(e);
       if (nodeEl) { const n = M.getNode(p, nodeEl.getAttribute('data-node')); drag = { kind: 'node', n, ox: w.x - n.x, oy: w.y - n.y, moved: false, sx: w.sx, sy: w.sy }; }
       else if (relEl) drag = { kind: 'rel', id: relEl.getAttribute('data-rel'), moved: false, sx: w.sx, sy: w.sy, tx: st.t.x, ty: st.t.y };
       else drag = { kind: 'pan', sx: w.sx, sy: w.sy, tx: st.t.x, ty: st.t.y, moved: false };
-      s.setPointerCapture(e.pointerId);
     });
     s.addEventListener('pointermove', (e) => {
+      if (pointers.has(e.pointerId)) { const r0 = s.getBoundingClientRect(); pointers.set(e.pointerId, { x: e.clientX - r0.left, y: e.clientY - r0.top }); }
+      if (pinch && pointers.size === 2) {
+        const pi = pinchInfo(); const t0 = pinch.t0;
+        const k = Math.max(0.15, Math.min(3, t0.k * pi.d / pinch.d0));
+        // keep the world point under the initial midpoint under the current midpoint
+        const wx = (pinch.mx0 === undefined ? (pinch.mx0 = pi.mx, pinch.my0 = pi.my, pi.mx) : pinch.mx0);
+        const wy = pinch.my0;
+        const worldX = (wx - t0.x) / t0.k, worldY = (wy - t0.y) / t0.k;
+        st.t = { k, x: pi.mx - worldX * k, y: pi.my - worldY * k }; views.set(p.id, st.t); applyTransform();
+        return;
+      }
       if (!drag) return; const w = toWorld(e);
-      if (Math.abs(w.sx - drag.sx) + Math.abs(w.sy - drag.sy) > 4) drag.moved = true;
+      if (Math.abs(w.sx - drag.sx) + Math.abs(w.sy - drag.sy) > (e.pointerType === 'touch' ? 9 : 4)) drag.moved = true;
       if (!drag.moved) return;
       if (drag.kind === 'node' && !st.connectMode) { drag.n.x = Math.round(w.x - drag.ox); drag.n.y = Math.round(w.y - drag.oy); redraw(); }
       else if (drag.kind === 'pan' || drag.kind === 'rel') { st.t = { k: st.t.k, x: drag.tx + (w.sx - drag.sx), y: drag.ty + (w.sy - drag.sy) }; views.set(p.id, st.t); applyTransform(); }
     });
-    const end = () => {
+    const end = (e) => {
+      pointers.delete(e.pointerId);
+      if (pinch) { if (pointers.size < 2) pinch = null; return; }
       if (!drag) return; const d = drag; drag = null;
       if (d.kind === 'node') {
         if (d.moved && !st.connectMode) { d.n.manual = true; d.n.updatedAt = U.nowIso(); S.touch(p, null, 'layout'); }
@@ -381,7 +408,12 @@ RCA.tree = (function () {
       connect(p, src, n.id).then(() => { draw(); renderPanel(); });
       return;
     }
-    st.selected = { kind: 'node', id: n.id }; draw(); renderPanel();
+    st.selected = { kind: 'node', id: n.id };
+    if (isPhone()) { // keep the tapped node visible above the bottom sheet
+      const [w, h] = svgSize(); const sy = n.y * st.t.k + st.t.y;
+      if (sy > h * 0.38) { st.t = { k: st.t.k, x: w / 2 - st.t.k * n.x, y: h * 0.22 - st.t.k * n.y }; views.set(p.id, st.t); }
+    }
+    draw(); renderPanel();
   }
 
   function onKey(e, p) {
@@ -396,6 +428,16 @@ RCA.tree = (function () {
 
   // ---------- mutations ----------
   async function connect(p, sourceId, targetId, fields) {
+    if (M.crossesGround(p, sourceId, targetId)) {
+      const prob = M.centralProblems(p)[0];
+      if (!prob) { U.toast('Causes connect to effects only through the central problem. Add a "Central problem" node first.', 'error'); return null; }
+      const res = M.routeViaProblem(p, Object.assign({ sourceNodeId: sourceId, targetNodeId: targetId }, fields || {}), prob.id);
+      M.refreshCycleFlags(p);
+      S.touch(p, 'Link routed through central problem');
+      U.toast(res.created.length ? 'Routed through "' + prob.title + '" (' + res.created.length + ' link(s) added)' : 'Already connected through "' + prob.title + '"', 'success');
+      st.selected = { kind: 'node', id: prob.id };
+      return res.created[0] || null;
+    }
     if (p.relationships.some(r => r.sourceNodeId === sourceId && r.targetNodeId === targetId)) { U.toast('This relationship already exists', 'warn'); return null; }
     if (M.wouldCreateCycle(p, sourceId, targetId)) {
       const ok = await U.confirmDialog('This relationship creates a causal cycle (A causes B causes … A). Add it anyway? It will be flagged for review.', 'Add and flag', true);
@@ -432,7 +474,11 @@ RCA.tree = (function () {
     let type, y;
     if (direction === 'cause') { type = zone === 'under' ? 'root_cause' : 'contributing_factor'; y = zone === 'under' ? base.y + 100 : yForLevel(-1); if (y <= base.y) y = base.y + 100; }
     else { type = base.type === 'intermediate_effect' || base.type === 'observable_symptom' ? 'observable_symptom' : base.type === 'central_problem' ? 'intermediate_effect' : 'central_problem'; y = zone === 'under' ? (base.y - 100 > 30 ? base.y - 100 : yForLevel(0)) : base.y - 110; }
-    if (direction === 'effect' && zone === 'under' && y > 0) type = 'contributing_factor';
+    if (direction === 'effect' && zone === 'under') {
+      const prob = M.centralProblems(p)[0];
+      if (base.y - 100 < 40 && prob) { connect(p, base.id, prob.id).then(() => { draw(); renderPanel(); }); return; }
+      type = 'contributing_factor'; y = Math.max(base.y - 100, 40);
+    }
     const n = M.newNode({ type, title: direction === 'cause' ? 'New cause' : 'New effect', x: findFreeX(p, base.x, y), y, manual: true });
     p.nodes.push(n);
     const r = direction === 'cause' ? M.newRelationship({ sourceNodeId: n.id, targetNodeId: base.id }) : M.newRelationship({ sourceNodeId: base.id, targetNodeId: n.id });
@@ -515,15 +561,21 @@ RCA.tree = (function () {
   function renderPanel() {
     const p = st.p; const host = st.panel; if (!host) return; U.clear(host);
     const sel = st.selected;
+    host.classList.toggle('open', !!sel || !!st.panelOpen);
+    if (sel) st.panelOpen = false;
     if (sel && sel.kind === 'node') { const n = M.getNode(p, sel.id); if (n) return nodePanel(p, n, host); }
     if (sel && sel.kind === 'rel') { const r = M.byId(p.relationships, sel.id); if (r) return relPanel(p, r, host); }
     overviewPanel(p, host);
   }
 
   function overviewPanel(p, host) {
+    host.appendChild(el('div', { class: 'sheet-head mobile-only' }, el('span', {}, ''), el('button', { class: 'icon-btn', title: 'Close', onclick: () => { st.panelOpen = false; renderPanel(); } }, '×')));
     const cyc = p.relationships.filter(r => r.cycleFlag);
+    const tv = M.trunkViolations(p);
     host.append(el('h3', {}, 'Tree overview'),
-      el('p', { class: 'muted small' }, 'Click a node or link to edit it. Drag nodes to move, drag background to pan, wheel to zoom, double-click a node to collapse/expand its branch. Use “Connect” to draw a cause → effect link.'),
+      tv.length ? el('div', { class: 'banner warn' }, tv.length + ' link(s) connect causes directly to effects. All cause → effect paths must go through the central problem. ',
+        el('button', { class: 'btn small', onclick: () => { const n = M.fixTrunkViolations(p); M.refreshCycleFlags(p); S.touch(p, 'Links routed through central problem'); U.toast(n ? n + ' link(s) routed through the central problem' : 'No central problem to route through', n ? 'success' : 'error'); draw(); renderPanel(); } }, 'Route via central problem')) : null,
+      el('p', { class: 'muted small' }, 'Tap a node or link to edit it. Drag nodes to move, drag the background to pan, pinch or mouse-wheel to zoom, double-tap a node to collapse/expand its branch. Use “Connect” to draw a cause → effect link.'),
       cyc.length ? el('div', { class: 'banner warn' }, cyc.length + ' relationship(s) form a cycle and need review:',
         el('ul', {}, cyc.map(r => el('li', {}, el('a', { href: '#', onclick: (e) => { e.preventDefault(); st.selected = { kind: 'rel', id: r.id }; draw(); renderPanel(); } }, (M.getNode(p, r.sourceNodeId) || {}).title + ' → ' + (M.getNode(p, r.targetNodeId) || {}).title))))) : null,
       el('h4', {}, 'Legend'),
@@ -545,7 +597,7 @@ RCA.tree = (function () {
     title.addEventListener('input', () => upd('title', title.value));
     title.addEventListener('change', () => S.touch(p, 'Node edited: ' + n.title));
     const type = U.select(M.NODE_TYPES.map(t => ({ value: t.id, label: t.label })), n.type);
-    type.addEventListener('change', () => upd('type', type.value));
+    type.addEventListener('change', () => { upd('type', type.value); if (M.trunkViolations(p).length) { U.toast('This type change makes a cause link directly to an effect – see “Route via central problem” in the overview.', 'warn'); } });
     const status = U.select(M.STATUSES.map(s => ({ value: s.id, label: s.label })), n.status);
     status.addEventListener('change', () => { upd('status', status.value); S.touch(p, 'Status of "' + n.title + '" → ' + M.statusLabel(status.value)); });
     const confOut = el('span', { class: 'conf-out' }, n.confidence + '%');

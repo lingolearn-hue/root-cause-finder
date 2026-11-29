@@ -261,6 +261,46 @@ RCA.model = (function () {
     return cyc.size;
   }
 
+  // ---------- trunk rule: causes reach effects only through the central problem ----------
+  const zoneOf = (n) => (n ? nodeType(n.type).zone : null);
+
+  /** True if a link source→target would bypass the trunk (cause ↔ effect directly). */
+  function crossesGround(p, sourceId, targetId) {
+    const zs = zoneOf(getNode(p, sourceId)), zt = zoneOf(getNode(p, targetId));
+    return (zs === 'under' && zt === 'above') || (zs === 'above' && zt === 'under');
+  }
+
+  function trunkViolations(p) { return p.relationships.filter(r => crossesGround(p, r.sourceNodeId, r.targetNodeId)); }
+
+  function centralProblems(p) { return p.nodes.filter(n => n.type === 'central_problem'); }
+
+  /**
+   * Replace a direct cause→effect link by cause→problem and problem→effect (existing links are reused).
+   * Works on an existing relationship object or on plain {sourceNodeId,targetNodeId,description,confidence}.
+   * Returns {ok, created:[rels], reason}.
+   */
+  function routeViaProblem(p, link, problemId, extra) {
+    const problem = problemId ? getNode(p, problemId) : centralProblems(p)[0];
+    if (!problem) return { ok: false, created: [], reason: 'No central problem node exists.' };
+    let cause = link.sourceNodeId, effect = link.targetNodeId;
+    if (zoneOf(getNode(p, cause)) === 'above') { const x = cause; cause = effect; effect = x; } // reversed link
+    p.relationships = p.relationships.filter(r => r !== link && r.id !== link.id);
+    const created = [];
+    const ensure = (s, t) => {
+      if (s === t || p.relationships.some(r => r.sourceNodeId === s && r.targetNodeId === t)) return;
+      const r = newRelationship(Object.assign({ sourceNodeId: s, targetNodeId: t, description: link.description || '', confidence: link.confidence ?? 50 }, extra || {}));
+      p.relationships.push(r); created.push(r);
+    };
+    ensure(cause, problem.id); ensure(problem.id, effect);
+    return { ok: true, created, problem };
+  }
+
+  function fixTrunkViolations(p) {
+    let fixed = 0;
+    for (const r of trunkViolations(p)) if (routeViaProblem(p, r).ok) fixed++;
+    return fixed;
+  }
+
   // ---------- variables ----------
   function isNumericType(t) { return t === 'number' || t === 'integer' || t === 'boolean'; }
 
@@ -337,6 +377,10 @@ RCA.model = (function () {
       const cyc = cyclicRelationshipIds(p);
       if (cyc.size) warnings.push(cyc.size + ' relationship(s) are part of a cycle and are flagged for review');
     }
+    if (p.nodes && p.relationships) {
+      const tv = trunkViolations(p).length;
+      if (tv) warnings.push(tv + ' relationship(s) link causes directly to effects instead of going through the central problem');
+    }
     const ok = new Set([...seen]);
     for (const e of (p.evidenceRefs || [])) {
       if (!ok.has(e.targetId)) warnings.push('Evidence ' + e.id + ' points to missing target ' + e.targetId);
@@ -361,6 +405,7 @@ RCA.model = (function () {
     newProject, newNode, newRelationship, newVariable, newObservation, newJournalTemplate, newChecklistTemplate,
     newQuestion, newExecution, newAnswer, newEvidenceRef, newAnalysisResult, newQuestionItem,
     byId, getNode, getVar, evidenceFor, nodesForEvidence, setNodeLinks, addEvidence, removeEvidenceForEntity,
+    crossesGround, trunkViolations, centralProblems, routeViaProblem, fixTrunkViolations,
     adjacency, reachable, wouldCreateCycle, cyclicRelationshipIds, refreshCycleFlags,
     isNumericType, coerceValue, formatValue, outOfRange, migrate, validateProject, cleanup
   };

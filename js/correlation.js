@@ -495,7 +495,7 @@ RCA.analysis = (function () {
     const layout = el('div', { class: 'analysis-layout' });
     const left = el('div', { class: 'card analysis-config' }); const right = el('div', { class: 'analysis-results' });
     layout.append(left, right); main.appendChild(layout);
-    buildConfig(left, p, feats, () => { lastResult = run(p, cfg); drawResult(right, p); });
+    buildConfig(left, p, feats, () => { lastResult = run(p, cfg); drawResult(right, p); if (window.matchMedia('(max-width: 820px)').matches) right.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     drawResult(right, p);
     drawSaved(main, p);
   }

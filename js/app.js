@@ -10,13 +10,13 @@ RCA.app = (function () {
   const { el } = U;
 
   const NAV = [
-    { id: 'dashboard', label: 'Dashboard', icon: '▦' },
-    { id: 'tree', label: 'RCA Tree', icon: '🌳' },
-    { id: 'collector', label: 'Data Collector', icon: '✎' },
-    { id: 'checklists', label: 'Checklists', icon: '☑' },
-    { id: 'analysis', label: 'Analysis', icon: '∿' },
-    { id: 'ai', label: 'AI Assistant', icon: '✦' },
-    { id: 'settings', label: 'Project Settings', icon: '⚙' }
+    { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: '▦' },
+    { id: 'tree', label: 'RCA Tree', short: 'Tree', icon: '🌳' },
+    { id: 'collector', label: 'Data Collector', short: 'Data', icon: '✎' },
+    { id: 'checklists', label: 'Checklists', short: 'Checks', icon: '☑' },
+    { id: 'analysis', label: 'Analysis', short: 'Stats', icon: '∿' },
+    { id: 'ai', label: 'AI Assistant', short: 'AI', icon: '✦' },
+    { id: 'settings', label: 'Project Settings', short: 'Settings', icon: '⚙' }
   ];
 
   let currentView = null;
@@ -40,7 +40,7 @@ RCA.app = (function () {
     U.clear(root);
     const nav = el('nav', { id: 'nav', class: 'nav' },
       NAV.map(n => el('a', { href: '#/' + n.id, class: 'nav-link', dataset: { view: n.id } },
-        el('span', { class: 'nav-icon', 'aria-hidden': 'true' }, n.icon), el('span', { class: 'nav-label' }, n.label))));
+        el('span', { class: 'nav-icon', 'aria-hidden': 'true' }, n.icon), el('span', { class: 'nav-label' }, n.label), el('span', { class: 'nav-short' }, n.short))));
     const top = el('header', { class: 'topbar' },
       el('button', { class: 'icon-btn menu-btn', title: 'Menu', onclick: () => document.body.classList.toggle('nav-open') }, '☰'),
       el('div', { class: 'brand' }, el('span', { class: 'brand-mark' }, '⟟'), 'RCA Workbench'),
@@ -59,7 +59,7 @@ RCA.app = (function () {
     const opts = projects.map(p => ({ value: p.id, label: p.name + (p.status === 'archived' ? ' (archived)' : '') }));
     const sel = U.select(opts, S.currentId, { 'aria-label': 'Current project' });
     sel.addEventListener('change', () => S.select(sel.value));
-    host.append(sel, el('button', { class: 'btn small', title: 'New project', onclick: newProjectDialog }, '+ New'));
+    host.append(sel, el('button', { class: 'btn small', title: 'New project', 'aria-label': 'New project', onclick: newProjectDialog }, '+'));
   }
 
   function render() {
@@ -284,8 +284,20 @@ RCA.app = (function () {
         el('button', { class: 'btn', onclick: () => RCA.sample.create() }, 'Add example project')));
   }
 
+  /** Copy header texts into data-label of cells so tables can render as cards on phones. */
+  function labelTables(root) {
+    root.querySelectorAll('table.table').forEach(t => {
+      if (t.dataset.labelled) return;
+      const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+      if (!heads.length) return;
+      t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i]) td.setAttribute('data-label', heads[i]); }));
+      t.dataset.labelled = '1';
+    });
+  }
+
   async function start() {
     buildShell();
+    new MutationObserver(() => labelTables(document.body)).observe(document.body, { childList: true, subtree: true });
     try { await S.init(); }
     catch (e) { U.toast('Database error: ' + e.message, 'error'); }
     renderPicker();

@@ -61,8 +61,8 @@ RCA.sample = (function () {
     const rel = (a, b, d, c) => p.relationships.push(M.newRelationship({ sourceNodeId: a.id, targetNodeId: b.id, description: d || '', confidence: c || 50 }));
     rel(problem, downtime, 'Failures stop the pump', 95); rel(downtime, lostProd, '', 90);
     rel(wear, problem, 'Worn bearings fail', 70); rel(lubeInt, wear, 'Insufficient lubrication increases friction', 60);
-    rel(misalign, wear, 'Misalignment overloads bearings', 30); rel(hiLoad, wear, '', 45); rel(ambientN, hiTemp, '', 15);
-    rel(wear, hiVib, '', 80); rel(wear, hiTemp, '', 60); rel(wear, noise, '', 40);
+    rel(misalign, wear, 'Misalignment overloads bearings', 30); rel(hiLoad, wear, '', 45); rel(ambientN, problem, 'Heat reduces lubricant viscosity', 15);
+    rel(problem, hiVib, 'Damaged bearings vibrate', 80); rel(problem, hiTemp, 'Friction heats the bearing', 60); rel(problem, noise, '', 40);
 
     // Checklist
     const q1 = M.newQuestion({ title: 'Abnormal noise from bearing housing?', type: 'yes_no', thresholds: { min: null, max: null, abnormalValue: 'yes' } });

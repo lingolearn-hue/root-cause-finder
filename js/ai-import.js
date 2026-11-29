@@ -122,15 +122,19 @@
       if (s === t) errs.push('Self-relationship');
       if (p.relationships.some(x => x.sourceNodeId === s && x.targetNodeId === t)) errs.push('Relationship already exists');
       const id = mkId(r.id, 'rel', warn);
+      const zoneOfId = (x) => { const n = M.getNode(p, x); if (n) return M.nodeType(n.type).zone; const it = items.find(q => q.kind === 'addNode' && q.id === x); return it ? M.nodeType(it.data.type).zone : null; };
+      const zs = zoneOfId(s), zt = zoneOfId(t);
+      const route = (zs === 'under' && zt === 'above') || (zs === 'above' && zt === 'under');
+      if (route) { if (M.centralProblems(p).length) warn.push('Links a cause directly to an effect – will be routed through the central problem.'); else errs.push('Links a cause directly to an effect, and there is no central problem to route through.'); }
       let cycle = false;
-      if (!errs.length) {
+      if (!errs.length && !route) {
         if (M.wouldCreateCycle(simP, s, t, simRels)) { cycle = true; warn.push('Creates a causal cycle – will be flagged for review if accepted.'); }
         simRels.push({ id, sourceNodeId: s, targetNodeId: t });
       }
       const nm = (x) => (M.getNode(p, x) || {}).title || (items.find(it => it.kind === 'addNode' && it.id === x) || { data: { title: x } }).data.title;
       items.push({
         kind: 'addRel', id, label: 'Link: ' + nm(s) + ' → ' + nm(t), detail: (r.description || '') + (r.confidence !== undefined ? '\nConfidence ' + r.confidence + '%' : ''),
-        data: { sourceNodeId: s, targetNodeId: t, description: String(r.description || ''), confidence: Math.max(0, Math.min(100, Number(r.confidence) || 50)) },
+        data: { sourceNodeId: s, targetNodeId: t, description: String(r.description || ''), confidence: Math.max(0, Math.min(100, Number(r.confidence) || 50)), route },
         errors: errs, warnings: warn, checked: !errs.length && !cycle
       });
     });
@@ -211,7 +215,13 @@
     for (const it of chosen.filter(x => x.kind === 'addRel')) {
       if (!M.getNode(p, it.data.sourceNodeId) || !M.getNode(p, it.data.targetNodeId)) { counts.skipped.push(it.label + ' (a linked node was not accepted)'); continue; }
       if (p.relationships.some(r => r.sourceNodeId === it.data.sourceNodeId && r.targetNodeId === it.data.targetNodeId)) { counts.skipped.push(it.label + ' (duplicate)'); continue; }
-      const r = M.newRelationship(Object.assign({ id: it.id, origin: 'ai', aiImportId: importId }, it.data));
+      if (M.crossesGround(p, it.data.sourceNodeId, it.data.targetNodeId)) {
+        const res = M.routeViaProblem(p, { sourceNodeId: it.data.sourceNodeId, targetNodeId: it.data.targetNodeId, description: it.data.description, confidence: it.data.confidence }, null, { origin: 'ai', aiImportId: importId });
+        if (!res.ok) { counts.skipped.push(it.label + ' (' + res.reason + ')'); continue; }
+        for (const r of res.created) { appliedRelIds.push(r.id); counts.relationships++; }
+        continue;
+      }
+      const r = M.newRelationship({ id: it.id, origin: 'ai', aiImportId: importId, sourceNodeId: it.data.sourceNodeId, targetNodeId: it.data.targetNodeId, description: it.data.description, confidence: it.data.confidence });
       p.relationships.push(r); appliedRelIds.push(r.id); counts.relationships++;
     }
     for (const it of chosen.filter(x => x.kind === 'updateNode')) {

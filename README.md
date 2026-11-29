@@ -1,4 +1,4 @@
-# RCA Workbench (v01b)
+# RCA Workbench (v02)
 
 Local-first root cause analysis app built with plain HTML, CSS and JavaScript. It needs no backend and no build step.
 
@@ -19,6 +19,14 @@ Local-first root cause analysis app built with plain HTML, CSS and JavaScript. I
 | Analysis | Pearson, Spearman, correlation matrix, scatter, time series with moving average and trend, time-lagged correlation, event analysis (frequency, variable vs event, pre-event window), before/after (Welch t), group comparison (ANOVA, eta²), chi-square and Cramér's V for categorical data, missing-data report. Saves results and links them to nodes |
 | AI Assistant | Prompt export for Expand, Challenge and Analyze with a selectable data scope. The prompt contains the real project data and the full response schema. Import validates syntax, schema version, project ID, schema, types, references, duplicate IDs and cycles, then shows a preview where you accept or reject each change. History of every exchange |
 | Project Settings | Create, duplicate, archive, export, import and delete projects. Full backup and restore, integrity check, persistent-storage request |
+
+## Tree rule
+
+Causes (root causes, contributing and external factors) reach consequences (intermediate effects, symptoms) only through the central problem. A direct cause → effect link is automatically split into cause → central problem → effect, in the editor, in AI imports, and with the "Route via central problem" fix for older data.
+
+## Phone use
+
+Bottom navigation, a full-screen tree with pinch zoom and a slide-up details sheet, full-screen dialogs, tables shown as cards, and larger touch targets. Use "Add to Home Screen" to run it like an app.
 
 ## Data
 

@@ -172,6 +172,7 @@ RCA.ai = RCA.ai || {};
       '5. All new nodes must have "status": "hypothesis". Never set any status to "confirmed" – only the investigator confirms causes.',
       '6. To change existing nodes or relationships use updateNodes / updateRelationships with the "id", only the changed fields, and a "reason". Be very cautious with nodes whose status is "confirmed".',
       '7. Relationship direction: sourceNodeId is the CAUSE, targetNodeId is the EFFECT. Do not create causal cycles.',
+      '7a. TRUNK RULE: causes (root_cause, contributing_factor, external_factor) never link directly to consequences (intermediate_effect, observable_symptom). Every path from causes to consequences goes through a central_problem node: cause → central_problem → effect. Causes may link to other causes, effects to other effects.',
       '8. Node types: root_cause = fundamental underlying cause; contributing_factor = increases likelihood/severity; external_factor = outside the investigated system; central_problem = the main investigated problem; intermediate_effect = consequence of another event; observable_symptom = measurable/observable result.',
       '9. "confidence" (0–100) expresses how well the item is supported by the evidence. Statistical correlation alone is not proof of causation.',
       '10. Only cite evidence (evidenceRefs, relatedObservationIds, relatedChecklistAnswerIds) using IDs that exist in the project data and that actually support the item.',
