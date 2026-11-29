@@ -1,0 +1,49 @@
+/* RCA Workbench – main.css: tokens, base, layout */
+:root {
+  --bg: #f4f5f2; --surface: #ffffff; --surface-2: #f8f8f6; --border: #dcdcd6; --text: #22261f; --muted: #6b6f66;
+  --primary: #2f6b3a; --primary-ink: #ffffff; --accent: #8a5a2b; --danger: #b3261e; --warn: #9a6700; --warn-bg: #fff6dd;
+  --info-bg: #e9f1fb; --ok: #1b5e20; --focus: #1565c0; --radius: 8px; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05);
+  --nav-w: 200px; --top-h: 48px; font-size: 14px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.4; }
+a { color: var(--focus); text-decoration: none; } a:hover { text-decoration: underline; }
+h1 { font-size: 1.45rem; margin: 0 0 .2rem; } h3 { font-size: 1.05rem; margin: 0 0 .6rem; } h4 { font-size: .92rem; margin: .8rem 0 .4rem; }
+.muted { color: var(--muted); } .small { font-size: .85rem; } .nowrap { white-space: nowrap; } .pre-wrap { white-space: pre-wrap; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .82rem; }
+.row { display: flex; align-items: center; } .row.gap { gap: .5rem; } .row.wrap { flex-wrap: wrap; } .row.between { justify-content: space-between; gap: .5rem; }
+.grow { flex: 1; min-width: 0; } .stack > * + * { margin-top: .6rem; }
+
+/* layout */
+#app { height: 100%; display: flex; flex-direction: column; }
+.topbar { height: var(--top-h); display: flex; align-items: center; gap: .75rem; padding: 0 .9rem; background: #24301f; color: #eef2ea; flex-shrink: 0; }
+.brand { font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.brand-mark { color: #9fd38c; font-size: 1.2rem; }
+.project-picker { display: flex; gap: .4rem; align-items: center; flex: 1; min-width: 0; }
+.project-picker select { max-width: 340px; min-width: 0; flex: 0 1 auto; background: #344130; color: #fff; border-color: #4b5a45; }
+.project-picker .btn { background: #344130; color: #fff; border-color: #4b5a45; }
+.save-state { font-size: .8rem; opacity: .8; white-space: nowrap; } .save-state.error { color: #ffb4ab; opacity: 1; } .save-state.saving { opacity: .6; }
+.menu-btn { display: none; color: #fff; }
+.body { flex: 1; display: flex; min-height: 0; }
+.nav { width: var(--nav-w); background: var(--surface); border-right: 1px solid var(--border); padding: .6rem .4rem; flex-shrink: 0; overflow-y: auto; }
+.nav-link { display: flex; gap: .6rem; align-items: center; padding: .5rem .7rem; border-radius: 6px; color: var(--text); margin-bottom: 2px; }
+.nav-link:hover { background: var(--surface-2); text-decoration: none; }
+.nav-link.active { background: #e3efe2; color: var(--primary); font-weight: 600; }
+.nav-icon { width: 1.3rem; text-align: center; }
+.main { flex: 1; overflow: auto; padding: 1rem 1.2rem 2rem; min-width: 0; }
+.main.view-tree { display: flex; flex-direction: column; padding-bottom: .6rem; overflow: hidden; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: .8rem; flex-wrap: wrap; }
+.project-desc { margin: 0 0 .8rem; max-width: 80ch; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: .8rem; margin-top: .8rem; }
+.welcome { max-width: 640px; margin: 3rem auto; padding: 2rem; }
+
+@media (max-width: 820px) {
+  .menu-btn { display: inline-flex; }
+  .nav { position: fixed; top: var(--top-h); bottom: 0; left: 0; z-index: 50; transform: translateX(-100%); transition: transform .18s; box-shadow: var(--shadow); }
+  body.nav-open .nav { transform: none; }
+  .main { padding: .8rem .7rem 2rem; }
+  .brand { display: none; }
+  .grid2 { grid-template-columns: 1fr; }
+}
+@media print { .nav, .topbar, .toolbar { display: none; } .main { overflow: visible; } }
