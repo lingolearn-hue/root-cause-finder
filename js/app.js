@@ -133,7 +133,7 @@ RCA.app = (function () {
       const cyc = p.relationships.filter(r => r.cycleFlag).length;
       const head = el('div', { class: 'page-head' },
         el('div', {}, el('h1', {}, p.name), el('div', { class: 'muted' }, [p.category, 'Status: ' + p.status.replace('_', ' '), 'Updated ' + U.fmtDateTime(p.updatedAt)].filter(Boolean).join(' · '))),
-        el('div', { class: 'row gap' }, el('button', { class: 'btn', onclick: () => S.exportProject(p.id) }, 'Export project')));
+        el('div', { class: 'row gap' }, el('button', { class: 'btn desktop-only', onclick: () => S.exportProject(p.id) }, 'Export project')));
       const stat = (label, value, view, cls) => el('a', { class: 'stat ' + (cls || ''), href: '#/' + view }, el('div', { class: 'stat-value' }, String(value)), el('div', { class: 'stat-label' }, label));
       const stats = el('div', { class: 'stats' },
         stat('RCA nodes', nodes.length, 'tree'),
@@ -191,11 +191,21 @@ RCA.app = (function () {
   RCA.views.settings = {
     render(main, p) {
       main.appendChild(el('div', { class: 'page-head' }, el('h1', {}, 'Project Settings')));
+      main.appendChild(appearanceCard());
       if (p) main.appendChild(projectForm(p));
       main.appendChild(projectList());
       main.appendChild(appDataCard());
     }
   };
+
+  function appearanceCard() {
+    const cur = RCA.theme.get();
+    return el('div', { class: 'card' }, el('h3', {}, 'Appearance'),
+      el('div', { class: 'row between wrap' }, el('span', {}, 'Theme'),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Theme' }, [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([id, l]) =>
+          el('button', { class: 'seg' + (cur === id ? ' on' : ''), 'aria-pressed': cur === id ? 'true' : 'false', onclick: () => RCA.theme.set(id) }, l)))),
+      el('div', { class: 'muted small' }, 'Auto follows your phone or computer setting. Saved on this device.'));
+  }
 
   function projectForm(p) {
     const name = el('input', { type: 'text', value: p.name });

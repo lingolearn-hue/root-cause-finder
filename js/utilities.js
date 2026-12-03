@@ -5,7 +5,7 @@
 'use strict';
 window.RCA = window.RCA || {};
 RCA.views = RCA.views || {};
-RCA.APP_VERSION = 'v03';
+RCA.APP_VERSION = 'v05';
 
 // Make Element.append ignore null/undefined/false (used for optional UI parts) and flatten arrays.
 (function () {
@@ -14,6 +14,28 @@ RCA.APP_VERSION = 'v03';
     return nativeAppend.apply(this, nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
   };
 })();
+
+/** Theme: 'auto' | 'light' | 'dark' (stored per device). Sets <html data-theme>. */
+RCA.theme = (function () {
+  const KEY = 'rca.theme';
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function get() { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } }
+  function resolved() { const m = get(); return m === 'auto' ? (mq && mq.matches ? 'dark' : 'light') : m; }
+  function isDark() { return resolved() === 'dark'; }
+  function apply() {
+    const dark = isDark();
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.setAttribute('content', dark ? '#141a12' : '#24301f');
+    if (window.Chart) { Chart.defaults.color = dark ? '#c9cfc4' : '#555'; Chart.defaults.borderColor = dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.1)'; }
+  }
+  function set(m) { try { localStorage.setItem(KEY, m); } catch (e) { /* ignore */ } apply(); if (RCA.app && RCA.app.render) RCA.app.render(); }
+  if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (get() === 'auto') { apply(); if (RCA.app && RCA.app.render) RCA.app.render(); } });
+  apply();
+  return { get, set, apply, isDark };
+})();
+
+/** True on phone-sized screens (matches the CSS phone breakpoint). */
+RCA.isPhone = () => window.matchMedia ? window.matchMedia('(max-width: 820px)').matches : false;
 
 RCA.util = (function () {
   function uid(prefix) {

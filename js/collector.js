@@ -250,7 +250,7 @@ RCA.collector = (function () {
       const list = filteredObservations(p);
       listHost.appendChild(el('div', { class: 'muted small' }, list.length + ' of ' + p.observations.length + ' observations'));
       if (!list.length) { listHost.appendChild(el('p', { class: 'muted' }, 'No observations match.')); return; }
-      listHost.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'table clickable' },
+      listHost.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'table clickable slim' },
         el('thead', {}, el('tr', {}, ['Date/time', 'Source', 'Subject', 'Values', 'Observation', 'Nodes', 'Tags'].map(h => el('th', {}, h)))),
         el('tbody', {}, list.slice(0, 500).map(o => {
           const nodes = M.nodesForEvidence(p, 'observation', o.id);
@@ -262,8 +262,10 @@ RCA.collector = (function () {
         })))));
       if (list.length > 500) listHost.appendChild(el('p', { class: 'muted small' }, 'Showing first 500. Narrow the filter to see more.'));
     }
-    body.append(el('div', { class: 'filter-bar' }, U.field('From', from), U.field('To', to), U.field('Source', src), U.field('Subject', subj), U.field('Tag', tag), U.field('Search', text),
-      el('button', { class: 'btn small', onclick: () => { filt = { from: '', to: '', source: '', subject: '', tag: '', text: '' }; refresh(); } }, 'Reset')), listHost);
+    const active = Object.values(filt).filter(Boolean).length;
+    const bar = el('div', { class: 'filter-bar' }, U.field('From', from), U.field('To', to), U.field('Source', src), U.field('Subject', subj), U.field('Tag', tag), U.field('Search', text),
+      el('button', { class: 'btn small', onclick: () => { filt = { from: '', to: '', source: '', subject: '', tag: '', text: '' }; refresh(); } }, 'Reset'));
+    body.append(el('details', { class: 'filter-details', open: !RCA.isPhone() || active > 0 }, el('summary', {}, 'Filters' + (active ? ' (' + active + ' active)' : '')), bar), listHost);
     drawList();
   }
 

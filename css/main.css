@@ -72,3 +72,43 @@ h1 { font-size: 1.45rem; margin: 0 0 .2rem; } h3 { font-size: 1.05rem; margin: 0
   .welcome { margin: 1rem auto; padding: 1.2rem; }
   .welcome .row { flex-direction: column; align-items: stretch; }
 }
+
+/* ---------- v04: dark theme (html[data-theme=dark], set by RCA.theme) ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121611; --surface: #1c211a; --surface-2: #242a21; --border: #353d31; --text: #e4e8df; --muted: #9aa294;
+  --primary: #5fa86b; --primary-ink: #0d140c; --accent: #c99a63; --danger: #f2827a; --warn: #e3b341; --warn-bg: #2d2615;
+  --info-bg: #17222f; --ok: #7cc785; --focus: #6aa9ef; --shadow: 0 1px 2px rgba(0,0,0,.4);
+}
+[data-theme="dark"] .topbar { background: #0e130d; }
+[data-theme="dark"] .project-picker select, [data-theme="dark"] .project-picker .btn { background: #1f281c; border-color: #35422f; }
+[data-theme="dark"] .nav-link.active { background: #233322; }
+[data-theme="dark"] .btn.danger { border-color: #6b302b; } [data-theme="dark"] .btn.danger:hover { background: #3a1d1a; }
+[data-theme="dark"] .btn.active { background: #3a2a14; border-color: #ef8c30; color: #ffb36b; }
+[data-theme="dark"] .banner.warn { border-color: #5c4a1c; color: #f0d58a; } [data-theme="dark"] .banner.info { border-color: #2a3f58; }
+[data-theme="dark"] .error-box { background: #3a1d1a; border-color: #6b302b; color: #ffb4ab; }
+[data-theme="dark"] .badge { background: #2c3329; color: #cfd5c9; }
+[data-theme="dark"] .badge.danger, [data-theme="dark"] .badge.status-rejected { background: #4a2420; color: #ffb4ab; }
+[data-theme="dark"] .badge.status-confirmed, [data-theme="dark"] .badge.status-completed, [data-theme="dark"] .badge.src-checklist { background: #1f3a23; color: #9fd8a6; }
+[data-theme="dark"] .badge.status-hypothesis, [data-theme="dark"] .badge.status-draft { background: #3d3115; color: #f0cd75; }
+[data-theme="dark"] .badge.src-activity { background: #1b2d45; color: #a9c8f0; } [data-theme="dark"] .badge.src-journal { background: #2f2240; color: #cdb2ec; }
+[data-theme="dark"] .plain-list li, [data-theme="dark"] .table th, [data-theme="dark"] .table td, [data-theme="dark"] .change-list li,
+[data-theme="dark"] .result-actions, [data-theme="dark"] .panel-section, [data-theme="dark"] .evidence-list li, [data-theme="dark"] .cq { border-color: #2c3329; }
+[data-theme="dark"] .table.clickable tbody tr:hover, [data-theme="dark"] .table tr.current { background: #232d21; }
+[data-theme="dark"] .warn-row, [data-theme="dark"] .change-list li.has-warn { background: #2a2414; } [data-theme="dark"] .change-list li.has-error { background: #2e1a18; }
+[data-theme="dark"] .cal-day { background: #262c23; } [data-theme="dark"] .cal-day.has { background: #2f5a2c; border-color: #3f7a3a; } [data-theme="dark"] .cal-day.miss { background: #5a2a26; border-color: #7a3a34; }
+[data-theme="dark"] .exec-q.abnormal, [data-theme="dark"] .cq.abnormal { background: #2e1a18; border-color: #7a3a34; }
+[data-theme="dark"] .cq.abnormal { box-shadow: inset 3px 0 0 #b0554c; }
+[data-theme="dark"] .limitations ul { color: #b8bfb2; } [data-theme="dark"] .matrix td { border-color: var(--bg); }
+[data-theme="dark"] .op-card:has(input:checked), [data-theme="dark"] .radio-row .check.inline:has(input:checked), [data-theme="dark"] .cq.cq-wide > .multi label:has(input:checked) { background: #1f3a23; border-color: var(--primary); }
+[data-theme="dark"] .cq.cq-wide > .multi label { border-color: #3a4236; }
+[data-theme="dark"] .segmented .seg.on { color: #0d140c; }
+[data-theme="dark"] .tri.tri-no.on { background: #4a2420; border-color: #a5544c; color: #ffb4ab; }
+[data-theme="dark"] .tri.tri-na.on { background: #33392f; border-color: #6b7265; color: #e4e8df; }
+[data-theme="dark"] .tri.tri-yes.on { background: #1f3a23; border-color: #4f9a5a; color: #9fd8a6; }
+[data-theme="dark"] .tree-canvas { background: #16202a; }
+[data-theme="dark"] .zone-label { background: rgba(0,0,0,.45); color: #b8c6b0; } [data-theme="dark"] .zone-label.below { color: #d9b893; }
+[data-theme="dark"] .side-panel::before { background: #555; }
+[data-theme="dark"] .swatch { border-color: #888; }
+[data-theme="dark"] input[type=date]::-webkit-calendar-picker-indicator, [data-theme="dark"] input[type=datetime-local]::-webkit-calendar-picker-indicator { filter: invert(.85); }
+

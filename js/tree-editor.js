@@ -243,17 +243,18 @@ RCA.tree = (function () {
   function evidenceCount(p, id) { return p.evidenceRefs.filter(e => e.targetType === 'node' && e.targetId === id).length; }
 
   function draw() {
+    const DK = RCA.theme && RCA.theme.isDark();
     const p = st.p; const root = st.svg; U.clear(root);
     if (!st.t) fit();
     const defs = svg('defs', {},
       svg('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 11, markerHeight: 11, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' }, svg('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#5d4630' })),
       svg('marker', { id: 'arrow-red', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 11, markerHeight: 11, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' }, svg('path', { d: 'M0,0 L10,5 L0,10 z', fill: COLORS.cycle })),
       svg('pattern', { id: 'soilpat', width: 40, height: 40, patternUnits: 'userSpaceOnUse' },
-        svg('rect', { width: 40, height: 40, fill: COLORS.soil }), svg('circle', { cx: 8, cy: 10, r: 1.6, fill: '#d9c4a3' }), svg('circle', { cx: 28, cy: 30, r: 1.2, fill: '#d4bd99' }), svg('circle', { cx: 32, cy: 8, r: 0.9, fill: '#cdb38c' })));
+        svg('rect', { width: 40, height: 40, fill: DK ? '#2e241a' : COLORS.soil }), svg('circle', { cx: 8, cy: 10, r: 1.6, fill: DK ? '#3d3022' : '#d9c4a3' }), svg('circle', { cx: 28, cy: 30, r: 1.2, fill: DK ? '#3a2d20' : '#d4bd99' }), svg('circle', { cx: 32, cy: 8, r: 0.9, fill: DK ? '#433426' : '#cdb38c' })));
     root.appendChild(defs);
     const vp = svg('g', {}); st.vp = vp; root.appendChild(vp); applyTransform();
     // ground
-    vp.append(svg('rect', { x: -50000, y: -50000, width: 100000, height: 50000, fill: COLORS.sky }),
+    vp.append(svg('rect', { x: -50000, y: -50000, width: 100000, height: 50000, fill: DK ? '#16202a' : COLORS.sky }),
       svg('rect', { x: -50000, y: 0, width: 100000, height: 50000, fill: 'url(#soilpat)' }),
       svg('rect', { x: -50000, y: 0, width: 100000, height: 6, fill: COLORS.grass }));
 

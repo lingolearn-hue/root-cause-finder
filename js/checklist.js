@@ -12,8 +12,15 @@ RCA.checklist = (function () {
   let mainRef = null, pRef = null;
 
   // ---------- answer helpers ----------
+  /** Step/unit of a counter question (Yes taps add one step). */
+  const stepOf = (q) => (q && Number(q.step) > 0 ? Number(q.step) : 1);
+  const hasAmount = (q) => !!(q && (q.unit || stepOf(q) !== 1));
+  function amountText(q, count) {
+    const amt = Math.round(count * stepOf(q) * 1000) / 1000;
+    return q.unit ? amt + ' ' + q.unit : '×' + amt;
+  }
   function answerText(q, v, count) {
-    if (count > 1 && v === 'yes') return 'Yes ×' + count;
+    if (v === 'yes' && typeof count === 'number' && count >= 1 && (count > 1 || hasAmount(q))) return 'Yes ' + amountText(q, count);
     if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '–';
     if (q && (q.type === 'yes_no' || q.type === 'yes_no_na')) return v === 'yes' ? 'Yes' : v === 'no' ? 'No' : v === 'na' ? 'N/A' : String(v);
     if (Array.isArray(v)) return v.join(', ');
@@ -68,22 +75,27 @@ RCA.checklist = (function () {
       const byQ = {}; for (const a of exec.answers) byQ[a.questionId] = a.value;
       for (const a of exec.answers) {
         const q = tpl.questions.find(x => x.id === a.questionId);
-        if (!q || !q.variableId || !isVisible(q, byQ)) continue;
-        const variable = M.getVar(p, q.variableId); if (!variable) continue;
-        const val = toVariableValue(variable, q, a.value); if (val === null || val === undefined) continue;
+        if (!q || !isVisible(q, byQ)) continue;
+        const variable = q.variableId ? M.getVar(p, q.variableId) : null;
+        const val = variable ? toVariableValue(variable, q, a.value) : null;
+        // Counter (Yes taps) → numeric companion variable "<name> (count)" or "<name> (<unit>)" for analysis
+        const counted = isYesNo(q) && typeof a.count === 'number' && (a.value === 'yes' || a.value === 'no');
+        if ((val === null || val === undefined) && !counted) continue;
         let o = existing.find(x => x.metadata.answerId === a.id);
         if (!o) { o = M.newObservation(p.id, { sourceType: 'checklist' }); p.observations.push(o); }
-        o.timestamp = exec.executionDate; o.subject = exec.subject; o.values = { [variable.id]: val };
-        // Compact-mode counter → numeric companion variable "<name> (count)" for correlation/time series
-        if ((q.type === 'yes_no' || q.type === 'yes_no_na') && typeof a.count === 'number' && (a.value === 'yes' || a.value === 'no')) {
+        o.timestamp = exec.executionDate; o.subject = exec.subject; o.values = {};
+        if (val !== null && val !== undefined) o.values[variable.id] = val;
+        if (counted) {
           let cv = q.countVariableId ? M.getVar(p, q.countVariableId) : null;
           if (!cv) {
-            const nm = variable.name + ' (count)';
-            cv = p.variables.find(x => x.name === nm && x.dataType === 'integer') || M.newVariable({ name: nm, dataType: 'integer', category: 'Checklist', min: 0, description: 'How often "Yes" was tapped in compact checklist mode' });
+            const base = variable ? variable.name : q.title.trim();
+            const nm = q.unit ? base + (variable ? ' amount' : '') : base + ' (count)';
+            const dt = Number.isInteger(stepOf(q)) ? 'integer' : 'number';
+            cv = p.variables.find(x => x.name === nm && M.isNumericType(x.dataType)) || M.newVariable({ name: nm, dataType: dt, unit: q.unit || '', category: tpl.name, min: 0, description: hasAmount(q) ? 'Amount from checklist "' + tpl.name + '" (each Yes tap = ' + stepOf(q) + (q.unit ? ' ' + q.unit : '') + ')' : 'How often "Yes" was tapped in checklist "' + tpl.name + '"' });
             if (!M.getVar(p, cv.id)) p.variables.push(cv);
             q.countVariableId = cv.id;
           }
-          o.values[cv.id] = a.value === 'yes' ? Math.max(1, a.count) : 0;
+          o.values[cv.id] = a.value === 'yes' ? Math.round(Math.max(1, a.count) * stepOf(q) * 1000) / 1000 : 0;
         }
         o.description = 'Checklist "' + tpl.name + '": ' + q.title + (a.comment ? ' – ' + a.comment : '');
         o.tags = ['checklist']; o.updatedAt = U.nowIso();
@@ -92,12 +104,62 @@ RCA.checklist = (function () {
         M.setNodeLinks(p, 'observation', o.id, nodeIds, true);
       }
     }
+    // Calorie total for templates whose items have kcal per step
+    if (tpl && exec.status === 'completed' && tpl.questions.some(q => Number(q.kcal) > 0)) {
+      const total = calorieTotal(tpl, exec.answers);
+      if (total !== null) {
+        let kv = tpl.kcalVariableId ? M.getVar(p, tpl.kcalVariableId) : null;
+        if (!kv) {
+          kv = p.variables.find(x => x.name === 'Calories' && M.isNumericType(x.dataType)) || M.newVariable({ name: 'Calories', dataType: 'integer', unit: 'kcal', category: 'Nutrition', min: 0, description: 'Sum of food items in checklist "' + tpl.name + '"' });
+          if (!M.getVar(p, kv.id)) p.variables.push(kv);
+          tpl.kcalVariableId = kv.id;
+        }
+        let o = existing.find(x => x.metadata.answerId === 'kcal:' + exec.id);
+        if (!o) { o = M.newObservation(p.id, { sourceType: 'checklist' }); p.observations.push(o); }
+        o.timestamp = exec.executionDate; o.subject = exec.subject; o.values = { [kv.id]: total };
+        o.description = 'Checklist "' + tpl.name + '": calorie total'; o.tags = ['checklist']; o.updatedAt = U.nowIso();
+        o.metadata = { executionId: exec.id, answerId: 'kcal:' + exec.id, templateId: tpl.id };
+        keep.add(o.id); M.setNodeLinks(p, 'observation', o.id, nodeIds, true);
+      }
+    }
     const remove = existing.filter(o => !keep.has(o.id)).map(o => o.id);
     if (remove.length) {
       p.observations = p.observations.filter(o => !remove.includes(o.id));
       for (const id of remove) M.removeEvidenceForEntity(p, 'observation', id);
     }
     return { generated: keep.size, removed: remove.length };
+  }
+
+  /** Sum of kcal over answered counter items; null when no item with kcal was answered. */
+  function calorieTotal(tpl, answers) {
+    let total = 0, any = false;
+    for (const a of answers) {
+      const q = tpl.questions.find(x => x.id === a.questionId);
+      if (!q || !(Number(q.kcal) >= 0) || q.kcal === null || q.kcal === undefined || q.kcal === '') continue;
+      if (a.value === 'yes') { total += Math.max(1, a.count || 1) * Number(q.kcal); any = true; } else if (a.value === 'no') any = true;
+    }
+    return any ? Math.round(total) : null;
+  }
+
+  /** Picker for standard foods; returns new counter questions. */
+  function foodPicker(onAdd) {
+    const chosen = new Set();
+    const search = el('input', { type: 'search', placeholder: 'Search foods…' });
+    const list = el('div', { class: 'food-list' });
+    const draw = () => {
+      U.clear(list); const t = search.value.trim().toLowerCase(); let group = '';
+      for (const f of RCA.FOODS) {
+        if (t && !f.name.toLowerCase().includes(t)) continue;
+        if (f.group !== group) { group = f.group; list.appendChild(el('div', { class: 'food-group' }, group)); }
+        const cb = el('input', { type: 'checkbox', checked: chosen.has(f) }); cb.addEventListener('change', () => { if (cb.checked) chosen.add(f); else chosen.delete(f); });
+        list.appendChild(el('label', { class: 'check food-item' }, cb, el('span', { class: 'grow' }, f.name), el('span', { class: 'muted small nowrap' }, f.step + ' ' + f.unit + ' = ' + f.kcal + ' kcal')));
+      }
+    };
+    search.addEventListener('input', draw); draw();
+    U.modal({
+      title: 'Add standard foods', body: el('div', { class: 'stack' }, el('p', { class: 'muted small' }, 'Approximate typical values. Each Yes tap adds one step. You can edit step and kcal afterwards.'), search, list),
+      buttons: [{ label: 'Cancel' }, { label: 'Add selected', kind: 'primary', onClick: () => onAdd([...chosen].map(f => M.newQuestion({ title: f.name, type: 'yes_no', step: f.step, unit: f.unit, kcal: f.kcal, variableId: null }))) }]
+    });
   }
 
   // ---------- template editor ----------
@@ -139,13 +201,17 @@ RCA.checklist = (function () {
         [condQ, condOp].forEach(x => x.addEventListener('change', updCond)); condVal.addEventListener('input', updCond); updCond();
         const move = (d) => { const j = i + d; if (j < 0 || j >= work.questions.length) return; [work.questions[i], work.questions[j]] = [work.questions[j], work.questions[i]]; drawQuestions(); };
         const showAllowed = q.type === 'single_select' || q.type === 'multi_select';
+        const numIn = (key, ph) => { const x = el('input', { type: 'number', step: 'any', min: 0, value: q[key] ?? '', placeholder: ph }); x.addEventListener('input', () => { q[key] = x.value === '' ? null : Number(x.value); }); return x; };
+        const unitIn = el('input', { type: 'text', value: q.unit || '', placeholder: 'e.g. g, ml, cups' }); unitIn.addEventListener('input', () => { q.unit = unitIn.value.trim(); });
+        const counterRow = (q.type === 'yes_no' || q.type === 'yes_no_na') ? el('div', { class: 'row gap wrap' },
+          U.field('Each Yes tap adds', numIn('step', '1')), U.field('Unit', unitIn), U.field('kcal per tap', numIn('kcal', 'optional'))) : null;
         qHost.appendChild(el('div', { class: 'q-card' },
           el('div', { class: 'row between' }, el('strong', {}, 'Q' + (i + 1)),
             el('div', { class: 'row gap' }, el('button', { class: 'icon-btn', title: 'Up', onclick: () => move(-1) }, '↑'), el('button', { class: 'icon-btn', title: 'Down', onclick: () => move(1) }, '↓'),
               el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { work.questions.splice(i, 1); for (const x of work.questions) if (x.condition && x.condition.questionId === q.id) x.condition = null; drawQuestions(); } }, '×'))),
           el('div', { class: 'form' }, title, qdesc,
             el('div', { class: 'row gap wrap' }, U.field('Type', type), el('label', { class: 'check' }, mand, 'Mandatory'), U.field('Analysis variable', varSel)),
-            showAllowed ? U.field('Allowed values', allowed) : null,
+            showAllowed ? U.field('Allowed values', allowed) : null, counterRow,
             el('div', { class: 'row gap wrap' },
               q.type === 'number' ? U.field('Normal range (outside = abnormal)', el('div', { class: 'row gap' }, thMin, thMax)) : null,
               abnOpts.length > 1 ? U.field('Abnormal answer', abn) : null,
@@ -156,7 +222,9 @@ RCA.checklist = (function () {
     U.modal({
       title: isNew ? 'New checklist template' : 'Edit checklist template', wide: true, sticky: true,
       body: el('div', { class: 'form' }, U.field('Name', name), U.field('Description', desc), el('h4', {}, 'Questions'), qHost,
-        el('button', { class: 'btn small', onclick: () => { work.questions.push(M.newQuestion({ title: '', variableId: '__auto' })); drawQuestions(); } }, '+ Add question')),
+        el('div', { class: 'row gap wrap' },
+          el('button', { class: 'btn small', onclick: () => { work.questions.push(M.newQuestion({ title: '', variableId: '__auto' })); drawQuestions(); } }, '+ Add question'),
+          el('button', { class: 'btn small', onclick: () => foodPicker(qs => { work.questions.push(...qs); drawQuestions(); }) }, '+ Add standard foods'))),
       buttons: [{ label: 'Cancel' }, {
         label: 'Save template', kind: 'primary', onClick: () => {
           if (!name.value.trim()) { U.toast('Name is required', 'error'); return false; }
@@ -216,17 +284,19 @@ RCA.checklist = (function () {
   }
 
   // ---------- execution form (compact / verbose) ----------
-  function getMode() { try { return localStorage.getItem('rca.checklistMode') || 'verbose'; } catch (e) { return 'verbose'; } }
+  function getMode() { try { return localStorage.getItem('rca.checklistMode') || 'compact'; } catch (e) { return 'compact'; } }
   function setMode(m) { try { localStorage.setItem('rca.checklistMode', m); } catch (e) { /* ignore */ } }
   const isYesNo = (q) => q.type === 'yes_no' || q.type === 'yes_no_na';
 
   /** Compact No / N/A / Yes buttons. Tapping Yes again increments a counter; long-press Yes decrements. */
-  function tripleButtons(w, onChange) {
+  function tripleButtons(q, w, onChange) {
     const mk = (v, label) => el('button', { type: 'button', class: 'tri tri-' + v, dataset: { v } }, label);
     const no = mk('no', 'No'), na = mk('na', 'N/A'), yes = mk('yes', 'Yes');
     const paint = () => {
       for (const b of [no, na, yes]) b.classList.toggle('on', w.value === b.dataset.v);
-      yes.textContent = w.value === 'yes' && w.count > 1 ? 'Yes ' + w.count : 'Yes';
+      const n = w.value === 'yes' ? Math.max(1, w.count || 1) : 0;
+      yes.textContent = !n ? (hasAmount(q) ? '+' + amountText(q, 1).replace('×', '') : 'Yes') : hasAmount(q) ? amountText(q, n) : (n > 1 ? 'Yes ' + n : 'Yes');
+      yes.classList.toggle('amount', hasAmount(q));
     };
     no.addEventListener('click', () => { if (w.value === 'no') { w.value = null; w.count = undefined; } else { w.value = 'no'; w.count = 0; } paint(); onChange(); });
     na.addEventListener('click', () => { if (w.value === 'na') w.value = null; else w.value = 'na'; w.count = undefined; paint(); onChange(); });
@@ -255,6 +325,14 @@ RCA.checklist = (function () {
     const comments = el('textarea', { rows: 2, value: exec.comments });
     const nodes = RCA.collector.nodePicker(p, M.nodesForEvidence(p, 'checklistExecution', exec.id).map(n => n.id));
     const qList = el('div', { class: 'exec-questions' });
+    const hasKcal = tpl.questions.some(q => Number(q.kcal) > 0);
+    const totalBox = hasKcal ? el('div', { class: 'kcal-total' }) : null;
+    const updateTotal = () => {
+      if (!totalBox) return;
+      const ans = tpl.questions.map(q => ({ questionId: q.id, value: work[q.id].value, count: work[q.id].count }));
+      const t = calorieTotal(tpl, ans);
+      totalBox.textContent = 'Total: ' + (t === null ? 0 : t).toLocaleString() + ' kcal';
+    };
     const rows = {};
     const updateVisibility = () => {
       const v = values();
@@ -268,23 +346,23 @@ RCA.checklist = (function () {
         const req = q.mandatory ? el('span', { class: 'req', title: 'Mandatory' }, ' *') : null;
         if (mode === 'compact') {
           let control;
-          if (isYesNo(q)) control = tripleButtons(w, updateVisibility);
-          else { const inp = answerInput(q, w.value, () => { w.value = inp.get(); updateVisibility(); }); control = inp.node; }
+          if (isYesNo(q)) control = tripleButtons(q, w, () => { updateVisibility(); updateTotal(); });
+          else { const inp = answerInput(q, w.value, () => { w.value = inp.get(); updateVisibility(); }); control = inp.node; if (q.type === 'number' && q.unit) control = el('span', { class: 'cq-num' }, inp.node, el('span', { class: 'muted small' }, q.unit)); }
           rows[q.id] = el('div', { class: 'cq' + (q.type === 'multi_select' ? ' cq-wide' : '') }, el('span', { class: 'cq-title', title: q.title }, q.title, req), control);
         } else {
-          const inp = answerInput(q, w.value, () => { const nv = inp.get(); if (isYesNo(q)) { if (nv === 'yes' && w.value !== 'yes') w.count = undefined; if (nv !== 'yes' && nv !== 'no') w.count = undefined; if (nv === 'no' && typeof w.count === 'number') w.count = 0; } w.value = nv; updateVisibility(); });
+          const inp = answerInput(q, w.value, () => { const nv = inp.get(); if (isYesNo(q)) { if (nv === 'yes' && w.value !== 'yes') w.count = hasAmount(q) ? 1 : undefined; if (nv !== 'yes' && nv !== 'no') w.count = undefined; if (nv === 'no' && typeof w.count === 'number') w.count = 0; } w.value = nv; updateVisibility(); });
           const comment = el('input', { type: 'text', value: w.comment || '', placeholder: 'Comment', class: 'answer-comment' });
           comment.addEventListener('input', () => { w.comment = comment.value; });
           rows[q.id] = el('div', { class: 'exec-q' },
             el('div', { class: 'exec-q-title' }, q.title, req,
-              w.value === 'yes' && w.count > 1 ? el('span', { class: 'badge' }, '×' + w.count) : null,
+              w.value === 'yes' && (w.count > 1 || (w.count >= 1 && hasAmount(q))) ? el('span', { class: 'badge' }, amountText(q, w.count)) : null,
               v ? el('span', { class: 'badge', title: 'Feeds analysis variable' }, '∿ ' + v.name) : null, el('span', { class: 'badge danger abn-flag' }, 'abnormal')),
             q.description ? el('div', { class: 'muted small' }, q.description) : null,
             el('div', { class: 'row gap wrap' }, inp.node, comment));
         }
         qList.appendChild(rows[q.id]);
       }
-      updateVisibility();
+      updateVisibility(); updateTotal();
     }
     const modeBtn = (m, label) => el('button', { type: 'button', class: 'seg' + (mode === m ? ' on' : ''), onclick: (e) => { mode = m; setMode(m); e.currentTarget.parentNode.querySelectorAll('.seg').forEach(b => b.classList.toggle('on', b === e.currentTarget)); drawQuestions(); } }, label);
     drawQuestions();
@@ -293,11 +371,11 @@ RCA.checklist = (function () {
       el('div', { class: 'row between' }, el('span', { class: 'muted small' }, tpl.name + (tpl.description ? ' – ' + tpl.description : '')),
         el('div', { class: 'segmented', role: 'group', 'aria-label': 'Display mode' }, modeBtn('compact', 'Compact'), modeBtn('verbose', 'Verbose'))),
       el('div', { class: 'row gap' }, U.field('Execution date', date), U.field('Subject', subject), dl),
-      qList,
-      el('div', { class: 'muted small compact-hint' }, 'Compact: tap Yes again to count repeats, long-press Yes to count down, tap a selected button again to clear it.'),
+      totalBox, qList,
+      el('div', { class: 'muted small compact-hint' }, 'Tap Yes again to add another (count or amount), long-press Yes to take one away, tap a selected button again to clear it.'),
       U.field('Overall comments', comments), el('h4', {}, 'Related RCA nodes'), nodes.node,
       !isNew && gen.length ? el('div', { class: 'small' }, 'Generated observations: ', gen.map(o => el('a', { class: 'chip', href: '#/collector?obs=' + encodeURIComponent(o.id) }, RCA.collector.valuesSummary(p, o, 40)))) : null,
-      el('div', { class: 'muted small' }, 'Answers linked to an analysis variable become observations when the run is completed. Yes counts become a "(count)" variable for analysis. Editing updates observations instead of duplicating them.'));
+      el('div', { class: 'muted small' }, 'Answers linked to an analysis variable become observations when the run is completed. Yes counts become a "(count)" or amount variable for analysis; food items also add up to a "Calories" variable. Editing updates observations instead of duplicating them.'));
     const save = (status) => {
       const v = values();
       if (status === 'completed') {
@@ -341,10 +419,9 @@ RCA.checklist = (function () {
   function render(main, p, params) {
     mainRef = main; pRef = p;
     if (params.exec) { const e = M.byId(p.checklistExecutions, params.exec); tab = 'executions'; if (e) setTimeout(() => executionDialog(p, e), 0); history.replaceState(null, '', '#/checklists'); }
-    const runSel = p.checklistTemplates.length ? U.select(p.checklistTemplates.map(t => ({ value: t.id, label: t.name })), '') : null;
     main.append(el('div', { class: 'page-head' }, el('h1', {}, 'Checklists'),
-      el('div', { class: 'row gap' }, runSel, runSel ? el('button', { class: 'btn primary', onclick: () => executionDialog(p, null, runSel.value) }, '▶ Run checklist') : null,
-        el('button', { class: 'btn', onclick: () => templateEditor(p, null) }, '+ New template'))),
+      el('button', { class: 'btn', onclick: () => templateEditor(p, null) }, '+ New template')),
+    p.checklistTemplates.length ? el('div', { class: 'quick-run' }, p.checklistTemplates.map(t => el('button', { class: 'btn primary', onclick: () => executionDialog(p, null, t.id) }, '▶ ' + t.name))) : null,
     el('div', { class: 'tabs' }, [['executions', 'Executions'], ['templates', 'Templates']].map(([id, l]) => el('button', { class: 'tab' + (tab === id ? ' active' : ''), onclick: () => { tab = id; refresh(); } }, l))));
     const body = el('div', { class: 'tab-body' }); main.appendChild(body);
     if (tab === 'templates') renderTemplates(body, p); else renderExecutions(body, p);
@@ -375,8 +452,8 @@ RCA.checklist = (function () {
     fsel.addEventListener('change', () => { tplFilter = fsel.value; refresh(); });
     body.appendChild(el('div', { class: 'row gap' }, fsel, el('button', { class: 'btn small', onclick: () => exportCsv(p) }, 'Export answers (CSV)')));
     const list = p.checklistExecutions.filter(e => !tplFilter || e.templateId === tplFilter).sort((a, b) => b.executionDate.localeCompare(a.executionDate));
-    if (!list.length) { body.appendChild(el('p', { class: 'muted' }, p.checklistTemplates.length ? 'No runs yet. Use “▶ Run checklist”.' : 'Create a template first.')); return; }
-    body.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'table clickable' },
+    if (!list.length) { body.appendChild(el('p', { class: 'muted' }, p.checklistTemplates.length ? 'No runs yet. Tap a ▶ button above.' : 'Create a template first.')); return; }
+    body.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'table clickable slim' },
       el('thead', {}, el('tr', {}, ['Date', 'Checklist', 'Subject', 'Status', 'Answers', 'Abnormal', 'Observations', 'Nodes'].map(h => el('th', {}, h)))),
       el('tbody', {}, list.map(e => {
         const t = M.byId(p.checklistTemplates, e.templateId);

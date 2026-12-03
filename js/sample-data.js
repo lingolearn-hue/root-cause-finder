@@ -201,7 +201,7 @@ RCA.sample = (function () {
     const jt = M.newJournalTemplate({ name: 'Daily log', frequency: 'daily', variableIds: [head.id, intensity.id, sleep.id, water.id, screen.id], defaultSubject: 'Me' });
     const today = U.dayKey(new Date()); jt.startDate = U.addDays(today, -34);
     p.journalTemplates.push(jt);
-    const qC = M.newQuestion({ title: 'Coffee (tap Yes per cup)', type: 'yes_no', variableId: coffee.id });
+    const qC = M.newQuestion({ title: 'Coffee', type: 'yes_no', unit: 'cups', variableId: coffee.id });
     const qS = M.newQuestion({ title: 'Skipped a meal?', type: 'yes_no', variableId: skipped.id, thresholds: { min: null, max: null, abnormalValue: 'yes' } });
     const tpl = M.newChecklistTemplate({ name: 'Quick evening check', description: 'Use compact mode: tap Yes once per occurrence.', questions: [qC, qS] });
     p.checklistTemplates.push(tpl);
@@ -229,10 +229,143 @@ RCA.sample = (function () {
     return p;
   }
 
+  // ---------- Body composition & fitness (nutrition + sports + confidence) ----------
+  function buildBody() {
+    const R = rng(2024);
+    const p = M.newProject({ name: 'Example: Body shape & fitness goals', category: 'Health / fitness', description: 'Not satisfied with body shape and fitness. Tracks activities (configurable sports checklist), calorie intake and a weekly body & mood check-in. Synthetic example data – not medical advice.' });
+    const { v, n, rel, at } = kit(p);
+    const SPORTS = ['Running', 'Cycling', 'Strength training', 'Swimming', 'Yoga / stretching', 'Team sport', 'Walking 30+ min', 'HIIT'];
+    // Variables
+    const acts = v({ name: 'Activities', dataType: 'multi_select', category: 'Sports', allowedValues: SPORTS });
+    const mins = v({ name: 'Active minutes', dataType: 'integer', unit: 'min', category: 'Sports', min: 0, max: 400 });
+    const inten = v({ name: 'Intensity', dataType: 'single_select', category: 'Sports', allowedValues: ['Rest', 'Light', 'Moderate', 'Hard'] });
+    const steps = v({ name: 'Steps', dataType: 'integer', category: 'Sports', min: 0, max: 60000 });
+    const sets = v({ name: 'Strength sets', dataType: 'boolean', category: 'Sports' });
+    const kcal = v({ name: 'Calories', dataType: 'integer', unit: 'kcal', category: 'Nutrition', min: 0, max: 8000 });
+    const late = v({ name: 'Ate after 21:00', dataType: 'boolean', category: 'Nutrition' });
+    const weight = v({ name: 'Body weight', dataType: 'number', unit: 'kg', category: 'Body', min: 30, max: 250 });
+    const waist = v({ name: 'Waist', dataType: 'number', unit: 'cm', category: 'Body', min: 40, max: 200 });
+    const satis = v({ name: 'Satisfaction with appearance (1–10)', dataType: 'integer', category: 'Mind', min: 1, max: 10 });
+    const conf = v({ name: 'Self-confidence (1–10)', dataType: 'integer', category: 'Mind', min: 1, max: 10 });
+    const energy = v({ name: 'Energy (1–5)', dataType: 'integer', category: 'Mind', min: 1, max: 5 });
+    const sleep = v({ name: 'Sleep', dataType: 'number', unit: 'h', category: 'Lifestyle', min: 0, max: 14 });
+    const social = v({ name: 'Social media time', dataType: 'number', unit: 'h', category: 'Lifestyle', min: 0, max: 16 });
+
+    // Checklist 1: configurable sports checklist (edit the activity list in the template builder)
+    const q = (f) => M.newQuestion(f);
+    const sA = q({ title: 'Activities today', type: 'multi_select', allowedValues: SPORTS, variableId: acts.id, description: 'Edit this list in the checklist builder to match your sports.' });
+    const sM = q({ title: 'Active minutes', type: 'number', variableId: mins.id, thresholds: { min: 20, max: null, abnormalValue: null } });
+    const sI = q({ title: 'Intensity', type: 'single_select', allowedValues: ['Rest', 'Light', 'Moderate', 'Hard'], variableId: inten.id });
+    const sS = q({ title: 'Strength sets', type: 'yes_no', variableId: sets.id });
+    const sSt = q({ title: 'Steps', type: 'number', variableId: steps.id, thresholds: { min: 6000, max: null, abnormalValue: null } });
+    const sE = q({ title: 'Energy (1–5)', type: 'number', variableId: energy.id });
+    const sportTpl = M.newChecklistTemplate({ name: 'Sports activity log', description: 'Configurable: add/remove sports and questions in the builder. Compact mode: tap Yes once per set.', questions: [sA, sM, sI, sS, sSt, sE] });
+    // Checklist 2: calorie intake tracker
+    // Checklist 2: calorie intake tracker built from the standard food table (each Yes tap = one step, e.g. 100 g)
+    const FOOD_NAMES = ['Bread', 'Oats / muesli (dry)', 'Pasta (cooked)', 'Rice (cooked)', 'Potatoes (boiled)', 'Chicken breast', 'Beef / steak', 'Fish (white)', 'Egg',
+      'Cheese', 'Yogurt (plain)', 'Milk (glass)', 'Vegetables', 'Apple', 'Banana', 'Nuts', 'Pizza', 'Chocolate', 'Chips / crisps', 'Cake / pastry', 'Soft drink (glass)', 'Beer', 'Water'];
+    const food = {};
+    const foodQs = FOOD_NAMES.map(nm => { const f = RCA.FOODS.find(x => x.name === nm); const qq = q({ title: f.name, type: 'yes_no', step: f.step, unit: f.unit, kcal: f.kcal, variableId: null }); food[nm] = qq; return qq; });
+    const cL = q({ title: 'Ate after 21:00?', type: 'yes_no', variableId: late.id, thresholds: { min: null, max: null, abnormalValue: 'yes' } });
+    const kcalTpl = M.newChecklistTemplate({ name: 'Calorie intake tracker', description: 'Tap Yes once per 100 g (pieces/glasses as shown). The total is calculated and saved as "Calories". Add foods with "+ Add standard foods" in the builder.', questions: [...foodQs, cL] });
+    kcalTpl.kcalVariableId = kcal.id;
+    // Checklist 3: weekly body & mood check-in
+    const wW = q({ title: 'Weight (kg, morning)', type: 'number', variableId: weight.id });
+    const wC = q({ title: 'Waist (cm)', type: 'number', variableId: waist.id });
+    const wS = q({ title: 'Satisfaction with appearance (1–10)', type: 'number', variableId: satis.id, thresholds: { min: 5, max: null, abnormalValue: null } });
+    const wF = q({ title: 'Self-confidence (1–10)', type: 'number', variableId: conf.id, thresholds: { min: 5, max: null, abnormalValue: null } });
+    const wNote = q({ title: 'What went well / what not?', type: 'text' });
+    const weekTpl = M.newChecklistTemplate({ name: 'Weekly body & mood check-in', description: 'Sunday morning, same conditions each week.', questions: [wW, wC, wS, wF, wNote] });
+    p.checklistTemplates.push(sportTpl, kcalTpl, weekTpl);
+    const jt = M.newJournalTemplate({ name: 'Daily sleep & screen log', frequency: 'daily', variableIds: [sleep.id, social.id], defaultSubject: 'Me' });
+    const today = U.dayKey(new Date()); jt.startDate = U.addDays(today, -55);
+    p.journalTemplates.push(jt);
+
+    // Tree: causes → problem → effects (trunk rule)
+    const problem = n({ title: 'Not satisfied with body shape and fitness', type: 'central_problem', status: 'confirmed', confidence: 100 });
+    const avoid = n({ title: 'Avoids photos and pool/beach', type: 'observable_symptom', status: 'hypothesis', confidence: 60 });
+    const clothes = n({ title: 'Clothes feel tight', type: 'observable_symptom', status: 'confirmed', confidence: 80 });
+    const mood = n({ title: 'Lower mood and motivation', type: 'intermediate_effect', status: 'hypothesis', confidence: 55 });
+    const lessSocial = n({ title: 'Fewer social activities', type: 'observable_symptom', status: 'hypothesis', confidence: 40 });
+    const surplus = n({ title: 'Calorie surplus', type: 'contributing_factor', status: 'hypothesis', confidence: 60 });
+    const snacking = n({ title: 'Evening snacking & sugary drinks', type: 'root_cause', status: 'hypothesis', confidence: 55 });
+    const lowProt = n({ title: 'Low protein intake', type: 'root_cause', status: 'hypothesis', confidence: 35 });
+    const lowAct = n({ title: 'Irregular exercise', type: 'contributing_factor', status: 'hypothesis', confidence: 55 });
+    const noPlan = n({ title: 'No fixed training plan', type: 'root_cause', status: 'hypothesis', confidence: 45 });
+    const noStr = n({ title: 'Little strength training', type: 'root_cause', status: 'hypothesis', confidence: 40 });
+    const sleepN = n({ title: 'Short sleep', type: 'root_cause', status: 'hypothesis', confidence: 30, description: 'Raises appetite, lowers energy for training.' });
+    const lowConf = n({ title: 'Low self-confidence', type: 'contributing_factor', status: 'hypothesis', confidence: 40 });
+    const compare = n({ title: 'Comparison on social media', type: 'external_factor', status: 'hypothesis', confidence: 35 });
+    rel(snacking, surplus, '', 55); rel(lowProt, surplus, 'Less satiety', 35); rel(sleepN, surplus, 'More appetite', 30);
+    rel(noPlan, lowAct, '', 45); rel(noStr, lowAct, '', 40); rel(sleepN, lowAct, 'Too tired to train', 30);
+    rel(compare, lowConf, '', 35);
+    rel(surplus, problem, 'Weight and waist increase', 60); rel(lowAct, problem, 'Less muscle tone and fitness', 55); rel(lowConf, problem, 'Harsher self-view', 40);
+    rel(problem, clothes, '', 80); rel(problem, avoid, '', 60); rel(problem, mood, '', 55); rel(mood, lessSocial, '', 40);
+
+    // 8 weeks of synthetic data
+    let wt = 82.0, weekKcalBal = 0, weekActive = 0, weekSleep = 0, weekSocial = 0, days = 0;
+    for (let i = 55; i >= 0; i--) {
+      const d = U.addDays(today, -i);
+      const dow = U.dayKeyToDate(d).getDay();
+      const slp = +(6.2 + R() * 2.2).toFixed(1);
+      const soc = +(0.5 + R() * 3.5).toFixed(1);
+      const trainP = 0.35 + (slp > 7 ? 0.2 : 0) + (i < 28 ? 0.1 : 0);
+      const trains = R() < trainP;
+      const done = trains ? SPORTS.filter(() => R() < 0.25) : (R() < 0.4 ? ['Walking 30+ min'] : []);
+      if (trains && !done.length) done.push(R() < 0.5 ? 'Running' : 'Strength training');
+      const m = done.length ? 25 + Math.round(R() * 50) * done.length : 0;
+      const nSets = done.includes('Strength training') ? 8 + Math.floor(R() * 10) : 0;
+      const stp = Math.round(3500 + R() * 5000 + (done.includes('Walking 30+ min') ? 4000 : 0) + (done.includes('Running') ? 6000 : 0));
+      const tired = slp < 7, scrolly = soc > 2.5;
+      const amt = {};  // taps per food item
+      const pick = (nm, prob, maxTaps) => { if (R() < prob) amt[nm] = 1 + Math.floor(R() * maxTaps); };
+      pick(R() < 0.5 ? 'Bread' : 'Oats / muesli (dry)', 0.9, 1); pick(['Pasta (cooked)', 'Rice (cooked)', 'Potatoes (boiled)'][Math.floor(R() * 3)], 0.85, 3);
+      pick(['Chicken breast', 'Beef / steak', 'Fish (white)'][Math.floor(R() * 3)], 0.6 + (nSets ? 0.25 : 0), 2); pick('Egg', 0.4, 3);
+      pick('Cheese', 0.4, 1); pick('Yogurt (plain)', 0.4, 2); pick('Milk (glass)', 0.3, 1); pick('Vegetables', 0.75, 3); pick('Apple', 0.4, 2); pick('Banana', 0.3, 1);
+      pick('Nuts', 0.15, 1); pick('Pizza', 0.1, 3);
+      pick('Chocolate', 0.15 + (tired ? 0.2 : 0) + (scrolly ? 0.15 : 0), 1); pick('Chips / crisps', 0.08 + (scrolly ? 0.2 : 0), 1);
+      pick('Cake / pastry', 0.12 + (tired ? 0.15 : 0), 1); pick('Soft drink (glass)', 0.2 + (tired ? 0.2 : 0), 2); pick('Beer', dow === 5 || dow === 6 ? 0.5 : 0.08, 2);
+      amt.Water = 3 + Math.floor(R() * 6);
+      const lateEat = R() < 0.25 + (tired ? 0.2 : 0);
+      const kc = Math.round(FOOD_NAMES.reduce((sum, nm) => sum + (amt[nm] || 0) * food[nm].kcal, 0) * 1.12); // ~12% untracked extras
+      const burn = 1650 + m * 7;
+      weekKcalBal += kc - burn; weekActive += m; weekSleep += slp; weekSocial += soc; days++;
+      p.observations.push(M.newObservation(p.id, { timestamp: at(d, 7, 30), sourceType: 'journal', subject: 'Me', metadata: { templateId: jt.id }, values: { [sleep.id]: slp, [social.id]: soc } }));
+      if (R() > 0.05) {
+        const e = M.newExecution(p.id, { templateId: sportTpl.id, executionDate: at(d, 20, 0), subject: 'Me', status: 'completed' });
+        const A = (qq, value, extra) => e.answers.push(M.newAnswer(Object.assign({ questionId: qq.id, value }, extra || {})));
+        if (done.length) A(sA, done); A(sM, m); A(sI, m === 0 ? 'Rest' : m < 40 ? 'Light' : m < 80 ? 'Moderate' : 'Hard');
+        A(sS, nSets ? 'yes' : 'no', { count: nSets }); A(sSt, stp); A(sE, Math.max(1, Math.min(5, Math.round(2 + (slp - 6) * 0.8 + (R() - 0.3)))));
+        p.checklistExecutions.push(e); RCA.checklist.syncObservations(p, e);
+      }
+      if (R() > 0.08) {
+        const e = M.newExecution(p.id, { templateId: kcalTpl.id, executionDate: at(d, 21, 30), subject: 'Me', status: 'completed' });
+        e.answers = FOOD_NAMES.map(nm => M.newAnswer({ questionId: food[nm].id, value: amt[nm] ? 'yes' : 'no', count: amt[nm] || 0 }));
+        e.answers.push(M.newAnswer({ questionId: cL.id, value: lateEat ? 'yes' : 'no' }));
+        p.checklistExecutions.push(e); RCA.checklist.syncObservations(p, e);
+      }
+      if (dow === 0 || i === 0) {
+        wt += weekKcalBal / 7700 + (R() - 0.5) * 0.3;
+        const actH = weekActive / 60, sleepAvg = weekSleep / days, socAvg = weekSocial / days;
+        const cf = Math.max(1, Math.min(10, Math.round(5 + (actH - 2.5) * 0.6 + (sleepAvg - 7) * 0.8 - (socAvg - 2) * 0.7 + (R() - 0.5) * 1.5)));
+        const sat = Math.max(1, Math.min(10, Math.round(cf * 0.6 + 2 - (wt - 82) * 0.6 + actH * 0.3 + (R() - 0.5))));
+        const e = M.newExecution(p.id, { templateId: weekTpl.id, executionDate: at(d, 8, 0), subject: 'Me', status: 'completed' });
+        e.answers = [M.newAnswer({ questionId: wW.id, value: +wt.toFixed(1) }), M.newAnswer({ questionId: wC.id, value: +(92 + (wt - 82) * 0.9 - actH * 0.2 + (R() - 0.5)).toFixed(1) }),
+          M.newAnswer({ questionId: wS.id, value: sat }), M.newAnswer({ questionId: wF.id, value: cf })];
+        p.checklistExecutions.push(e); RCA.checklist.syncObservations(p, e);
+        M.setNodeLinks(p, 'checklistExecution', e.id, [problem.id], false);
+        weekKcalBal = 0; weekActive = 0; weekSleep = 0; weekSocial = 0; days = 0;
+      }
+    }
+    p.questions.push(M.newQuestionItem({ text: 'What is a realistic target for weight/waist and by when?' }), M.newQuestionItem({ text: 'Which sport do I actually enjoy enough to keep doing?' }), M.newQuestionItem({ text: 'Does less social media time improve confidence?' }));
+    return p;
+  }
+
   const EXAMPLES = [
     { id: 'pump', label: 'Pump bearing failures', hint: 'Equipment: journal, inspection checklist, failures', build: buildPump },
     { id: 'nutrition', label: 'Skin rash – food & supplement diary', hint: 'Health: choose foods/supplements eaten, log rashes, fever, itching', build: buildNutrition },
-    { id: 'headache', label: 'Afternoon headaches', hint: 'Lifestyle: daily journal + compact checklist with Yes counters', build: buildHeadache }
+    { id: 'headache', label: 'Afternoon headaches', hint: 'Lifestyle: daily journal + compact checklist with Yes counters', build: buildHeadache },
+    { id: 'body', label: 'Body shape & fitness goals', hint: 'Nutrition + sports + confidence: sports checklist, calorie tracker, weekly check-in', build: buildBody }
   ];
 
   async function create(kind) {
